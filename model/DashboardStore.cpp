@@ -27,6 +27,9 @@ QVariantMap panel(const QString &id, const QString &title, const QString &type, 
     p["metric"] = metric;
     p["labels"] = QVariantMap{};
     p["groupBy"] = groupBy;
+    // Regex counterparts of the two above, for values that change name - see EmoClient::fetchSeries.
+    p["labelPatterns"] = QVariantMap{};
+    p["groupByPattern"] = QString();
     p["unit"] = unit;
     p["decimals"] = 0;
     // Which figure over the window a stat or a bar shows; ignored by the other panel types. The

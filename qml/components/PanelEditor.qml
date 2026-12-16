@@ -13,7 +13,21 @@ Dialog {
     id: root
     modal: true
     anchors.centerIn: parent
-    width: 560
+    // Two panes: the form on the left at the width it has always had, and a preview of the panel
+    // on the right. Never wider than the window it is centred in.
+    //
+    // Resizable from the right edge, the bottom edge and the corner. A size dragged out is kept
+    // for as long as the application runs - the dialog is created once and reopened - so a preview
+    // made big enough to read a legend stays that big for the next panel. Zero means "not resized":
+    // the default width, and the height the contents ask for.
+    property real userWidth: 0
+    property real userHeight: 0
+    readonly property real minimumWidth: 760
+    readonly property real minimumHeight: 360
+    readonly property real maximumWidth: (parent ? parent.width : 1180) - 40
+    readonly property real maximumHeight: (parent ? parent.height : 800) - 40
+
+    width: Math.min(root.userWidth > 0 ? root.userWidth : 1180, root.maximumWidth)
     padding: 24
     standardButtons: Dialog.NoButton
 
@@ -62,6 +76,92 @@ Dialog {
     // invalid override rather than an addition.
     signal panelSaved(var panel)
 
+    // Asked of Main, which owns the time range and the fetch, under a request id of the editor's
+    // own; the answer comes back through previewData. The id changes with every request so that a
+    // slow answer to an earlier form cannot land on top of the one for the current form.
+    signal previewRequested(var panel, string requestId)
+    property string previewRequestId: ""
+    property int previewSequence: 0
+    property var previewData: ({})
+    readonly property string previewPrefix: "__preview__#"
+
+    // The panel exactly as Save would write it, from the form as it stands. The preview draws
+    // this, so that a change of type, unit or decimals shows without anything being fetched.
+    function formPanel() {
+        const edited = JSON.parse(JSON.stringify(root.panel))
+        edited.title = titleField.text.length > 0 ? titleField.text : metricField.text
+        edited.description = descriptionField.text
+        edited.type = typeBox.currentText
+        edited.metric = metricField.text
+        edited.groupBy = groupByField.editText
+        edited.groupByPattern = groupByField.editText.length > 0 ? groupByPatternField.text : ""
+        edited.unit = unitBox.currentText
+        edited.decimals = decimalsBox.value
+        // Written whatever the type is, so that a panel switched to a line and back
+        // finds the figure it was showing still chosen.
+        edited.reduce = reduceBox.currentText
+        edited.combine = combineBox.currentText
+        edited.w = widthBox.value
+        edited.h = heightBox.value
+        // Built from what the panel already had rather than from the form alone: this
+        // dialog edits one dimension, and a dashboard hand-written to filter on two
+        // should not lose the second one by being opened here. The row's own dimension
+        // is dropped first, so clearing the form clears the filter.
+        //
+        // The same for the pattern map, and the row goes into whichever of the two its
+        // match mode says - never both, or the exact filter would undo the pattern.
+        const labels = ({})
+        const patterns = ({})
+        const existingLabels = root.panel.labels || ({})
+        const existingPatterns = root.panel.labelPatterns || ({})
+        const rowKey = filterKeyField.editText
+        for (const key of Object.keys(existingLabels)) {
+            if (key !== root.loadedFilterKey && key !== rowKey) labels[key] = existingLabels[key]
+        }
+        for (const key of Object.keys(existingPatterns)) {
+            if (key !== root.loadedFilterKey && key !== rowKey) patterns[key] = existingPatterns[key]
+        }
+        if (rowKey.length > 0 && filterValueField.editText.length > 0) {
+            if (matchBox.currentIndex === 1) patterns[rowKey] = filterValueField.editText
+            else labels[rowKey] = filterValueField.editText
+        }
+        edited.labels = labels
+        edited.labelPatterns = patterns
+        return edited
+    }
+
+    // Re-evaluated whenever any field it reads changes, which is how the preview follows the form.
+    readonly property var draft: root.formPanel()
+
+    // Only what changes the answer EMO gives: a new title or unit is drawn from the draft, not
+    // fetched again.
+    readonly property string fetchKey: JSON.stringify([root.draft.metric, root.draft.labels,
+                                                       root.draft.labelPatterns, root.draft.groupBy,
+                                                       root.draft.groupByPattern, root.draft.combine])
+
+    function runPreview() {
+        if (!root.visible || root.draft.metric.length === 0) return
+        root.previewSequence++
+        root.previewRequestId = root.previewPrefix + root.previewSequence
+        root.previewData = Object.assign({}, root.previewData, {loading: true, error: "", warning: ""})
+        root.previewRequested(root.draft, root.previewRequestId)
+    }
+
+    // Called by Main with each piece of an answer; anything for an earlier request is dropped.
+    function applyPreview(requestId, state) {
+        if (requestId !== root.previewRequestId) return
+        root.previewData = Object.assign({}, root.previewData, state)
+    }
+
+    // Typing a pattern is a keystroke at a time, and each half-typed one is a request: this waits
+    // for a pause rather than fetching on every character.
+    onFetchKeyChanged: previewTimer.restart()
+    Timer {
+        id: previewTimer
+        interval: 700
+        onTriggered: root.runPreview()
+    }
+
     readonly property var currentMetric: {
         for (const metric of root.catalogSnapshot) {
             if (metric.name === metricField.text) return metric
@@ -86,6 +186,7 @@ Dialog {
         widthBox.value = root.panel.w || 8
         heightBox.value = root.panel.h || 6
         groupByField.editText = root.panel.groupBy || ""
+        groupByPatternField.text = root.panel.groupByPattern || ""
 
         // The filter the panel already carries, put back into the form. It used to be cleared here
         // whatever the panel held, which made the filter look like it had not been saved - and then
@@ -93,13 +194,23 @@ Dialog {
         //
         // One pair, out of a map that can hold several: the form has one row, so the first pair is
         // the one it shows and the key it loaded is remembered for the save below.
+        //
+        // A pattern filter is shown in preference to an exact one: it is the newer of the two, and
+        // the one somebody reaching for this dialog on a renamed queue came to change.
         const labels = root.panel.labels || ({})
+        const patterns = root.panel.labelPatterns || ({})
+        const patternKeys = Object.keys(patterns)
         const filterKeys = Object.keys(labels)
-        root.loadedFilterKey = filterKeys.length > 0 ? filterKeys[0] : ""
+        const byPattern = patternKeys.length > 0
+        root.loadedFilterKey = byPattern ? patternKeys[0] : (filterKeys.length > 0 ? filterKeys[0] : "")
         filterKeyField.editText = root.loadedFilterKey
-        filterValueField.editText = root.loadedFilterKey.length > 0 ? labels[root.loadedFilterKey] : ""
+        filterValueField.editText = root.loadedFilterKey.length > 0
+                                    ? (byPattern ? patterns[root.loadedFilterKey] : labels[root.loadedFilterKey]) : ""
+        matchBox.currentIndex = byPattern ? 1 : 0
 
+        root.previewData = ({})
         root.open()
+        root.runPreview()
     }
 
     // A refetch answers a moment after this dialog is on screen, and twice - once per tier EMO is
@@ -109,11 +220,104 @@ Dialog {
         function onCatalogChanged() { root.adoptCatalog() }
     }
 
+    // The grips live in the background because it is the one item that spans the whole dialog,
+    // padding included: they sit in the 24px margin, outside every field, so they cannot swallow a
+    // click meant for the form or the preview.
     background: Rectangle {
         radius: 14
         color: Theme.panel
         border.color: Theme.border
         border.width: 1
+
+        component ResizeGrip: MouseArea {
+            // Which way this grip resizes.
+            property bool horizontal: false
+            property bool vertical: false
+
+            property point pressedAt
+            property real startWidth
+            property real startHeight
+
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: horizontal && vertical ? Qt.SizeFDiagCursor
+                         : (horizontal ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+
+            // In scene coordinates rather than this item's own: the grip moves as the dialog grows,
+            // and a delta measured against something that moves with the pointer is no delta.
+            onPressed: (mouse) => {
+                pressedAt = mapToItem(null, mouse.x, mouse.y)
+                startWidth = root.width
+                startHeight = root.height
+            }
+            // Doubled because the dialog is centred: it grows on both sides at once, and only
+            // twice the pointer's travel keeps the edge under the pointer.
+            onPositionChanged: (mouse) => {
+                if (!pressed) return
+                const now = mapToItem(null, mouse.x, mouse.y)
+                if (horizontal) {
+                    root.userWidth = Math.max(root.minimumWidth,
+                                              Math.min(root.maximumWidth, startWidth + 2 * (now.x - pressedAt.x)))
+                }
+                if (vertical) {
+                    root.userHeight = Math.max(root.minimumHeight,
+                                               Math.min(root.maximumHeight, startHeight + 2 * (now.y - pressedAt.y)))
+                }
+            }
+            // Back to the size the dialog picks for itself.
+            onDoubleClicked: {
+                if (horizontal) root.userWidth = 0
+                if (vertical) root.userHeight = 0
+            }
+        }
+
+        ResizeGrip {
+            horizontal: true
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: 14
+            anchors.bottomMargin: 20
+            width: 10
+        }
+
+        ResizeGrip {
+            vertical: true
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 14
+            anchors.rightMargin: 20
+            height: 10
+        }
+
+        ResizeGrip {
+            horizontal: true
+            vertical: true
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 20
+            height: 20
+
+            // The corner's mark, so there is something to see that the dialog resizes at all.
+            Canvas {
+                anchors.fill: parent
+                anchors.margins: 5
+                opacity: parent.containsMouse || parent.pressed ? 1 : 0.5
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.strokeStyle = Theme.textFaint
+                    ctx.lineWidth = 1
+                    for (const offset of [0, 4]) {
+                        ctx.beginPath()
+                        ctx.moveTo(width, offset)
+                        ctx.lineTo(offset, height)
+                        ctx.stroke()
+                    }
+                }
+            }
+        }
     }
 
     // Parented to the window's overlay rather than to this dialog, so it is centred on and sized
@@ -127,16 +331,27 @@ Dialog {
     // Never taller than the window it is centred in. The form is long - a metric, eight settings,
     // a filter and a description - and on a laptop screen the bottom of a dialog sized to its
     // contents is the row with Save on it, which is the one row that has to be reachable.
-    height: Math.min(implicitHeight, (parent ? parent.height : implicitHeight) - 40)
+    height: Math.min(root.userHeight > 0 ? root.userHeight : implicitHeight, root.maximumHeight)
 
     // A ScrollView only because of that clamp: at full height it has nothing to scroll and behaves
     // exactly as the plain Column did.
-    contentItem: ScrollView {
+    contentItem: Item {
+        // The preview has no height of its own to offer - it fills what the form leaves - so it
+        // claims a floor here instead, for a form short enough to leave it cramped.
+        implicitHeight: Math.max(formScroll.implicitHeight, 460) + footer.height + 16
+
+    ScrollView {
+        id: formScroll
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: footer.top
+        anchors.bottomMargin: 16
+        width: 512
         clip: true
         contentWidth: availableWidth
 
         Column {
-        width: root.availableWidth
+        width: formScroll.availableWidth
         spacing: 14
 
         Text {
@@ -282,7 +497,7 @@ Dialog {
             Column {
                 width: (parent.width - 14) / 2
                 spacing: 3
-                Text { text: "equals"; color: Theme.textFaint; font.pixelSize: 10 }
+                Text { text: matchBox.currentIndex === 1 ? "matches (regex)" : "equals"; color: Theme.textFaint; font.pixelSize: 10 }
                 ComboBox {
                     id: filterValueField
                     width: parent.width
@@ -294,6 +509,85 @@ Dialog {
                     }
                     Material.theme: Material.Dark
                     Material.accent: Theme.accent
+
+                    // The whole value on hover: an ERN is longer than half a dialog, and the field
+                    // can only show one end of it at a time.
+                    ToolTip.visible: hovered && !popup.visible && editText.length > 0
+                    ToolTip.text: editText
+                    ToolTip.delay: 600
+
+                    // Values here are ERNs, which share a long prefix and differ only at the end -
+                    // cut to the width of this field every row read "ern:eqs:eu-central-1:00000…".
+                    // The list is as wide as the dialog instead, and what still does not fit is
+                    // cut from the middle, so both the service and the queue name stay readable.
+                    delegate: ItemDelegate {
+                        id: valueRow
+                        required property var modelData
+                        required property int index
+                        width: ListView.view ? ListView.view.width : implicitWidth
+                        highlighted: filterValueField.highlightedIndex === index
+                        hoverEnabled: true
+                        Material.theme: Material.Dark
+                        contentItem: Text {
+                            text: valueRow.modelData === "" ? "(any value)" : valueRow.modelData
+                            color: valueRow.modelData === "" ? Theme.textFaint : Theme.text
+                            font.pixelSize: 13
+                            elide: Text.ElideMiddle
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        ToolTip.visible: hovered && valueRow.modelData !== ""
+                                         && contentItem.truncated
+                        ToolTip.text: valueRow.modelData
+                        ToolTip.delay: 400
+                    }
+
+                    // Placed when it opens rather than bound, because where the field sits inside
+                    // the dialog is only known once both are laid out: left edge on the dialog's
+                    // content, as wide as both panes.
+                    Connections {
+                        target: filterValueField.popup
+                        function onAboutToShow() {
+                            const popup = filterValueField.popup
+                            popup.width = root.availableWidth
+                            popup.x = -filterValueField.mapToItem(root.contentItem, 0, 0).x
+                        }
+                    }
+                }
+            }
+
+            // Exact or by pattern. A pattern is for values that are renamed under the same thing -
+            // an internal queue gets a new ERN - and a plain word in it already means "contains".
+            Column {
+                width: (parent.width - 14) / 2
+                spacing: 3
+                Text { text: "Filter match"; color: Theme.textFaint; font.pixelSize: 10 }
+                ComboBox {
+                    id: matchBox
+                    width: parent.width
+                    model: ["equals", "matches (regex)"]
+                    Material.theme: Material.Dark
+                    Material.accent: Theme.accent
+                }
+            }
+
+            // The part of the split value a line is named by. Every value that reduces to the same
+            // name is one line, so a queue keeps its line when its ERN changes.
+            Column {
+                width: (parent.width - 14) / 2
+                spacing: 3
+                Text { text: "Split value pattern"; color: Theme.textFaint; font.pixelSize: 10 }
+                TextField {
+                    id: groupByPatternField
+                    width: parent.width
+                    placeholderText: "Regex, (group) names the line"
+                    enabled: groupByField.editText.length > 0
+                    Material.theme: Material.Dark
+                    Material.accent: Theme.accent
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: "The first capture group names the line, or the whole match if there is "
+                                  + "none. Values it does not match keep their full name. "
+                                  + "Set \"Rows on one point\" to sum or average for where two values meet."
                 }
             }
 
@@ -482,75 +776,183 @@ Dialog {
             wrapMode: Text.WordWrap
             color: Theme.textFaint
             font.pixelSize: 10
-            text: "A filter narrows to one dimension value; splitting draws a line per value of a "
-                  + "dimension. Leave both empty to chart everything stored under the metric as one series."
+            text: "A filter narrows to one dimension value, or to every value a pattern matches; splitting "
+                  + "draws a line per value of a dimension. Leave both empty to chart everything stored "
+                  + "under the metric as one series."
         }
+        }
+    }
+
+    Rectangle {
+        id: divider
+        anchors.left: formScroll.right
+        anchors.leftMargin: 20
+        anchors.top: parent.top
+        anchors.bottom: footer.top
+        anchors.bottomMargin: 16
+        width: 1
+        color: Theme.border
+    }
+
+    // The panel as it will look, fetched for the dashboard's current range and redrawn as the
+    // form changes - so a filter or a split pattern can be tried without saving it first.
+    Column {
+        id: previewPane
+        anchors.left: divider.right
+        anchors.leftMargin: 20
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: footer.top
+        anchors.bottomMargin: 16
+        spacing: 10
 
         Item {
+            id: previewHeader
             width: parent.width
-            // As tall as the tallest thing in it. A Material button is 52px against the 36 this
-            // row used to claim, so eight pixels of it hung outside the Column - invisible while
-            // the dialog was sized to its contents, and unreachable once it can scroll.
-            height: Math.max(36, saveButton.height)
+            height: Math.max(previewTitle.height, refreshButton.height)
 
             Text {
+                id: previewTitle
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Cancel"
-                color: cancelArea.containsMouse ? Theme.text : Theme.textMuted
-                font.pixelSize: 12
+                text: "Preview"
+                color: Theme.text
+                font.pixelSize: 16
+                font.bold: true
+            }
+
+            Text {
+                anchors.left: previewTitle.right
+                anchors.leftMargin: 12
+                anchors.right: refreshButton.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                color: Theme.textFaint
+                font.pixelSize: 10
+                // What the answer was made of, which is what says why a chart starts where it does:
+                // rows read and how far back they went, and - with a pattern filter - how many of
+                // them it let through.
+                text: {
+                    const series = root.previewData.series || []
+                    if (root.previewData.loading) return "Fetching…"
+                    if (root.previewData.error) return ""
+                    if (!root.previewData.series) return "Pick a metric to see it here"
+                    let points = 0
+                    for (const one of series) points += one.points.length
+                    let words = series.length + " series, " + points + (points === 1 ? " point" : " points")
+                    const stats = root.previewData.stats
+                    if (stats) {
+                        words += " · " + stats.rowsFetched + " rows read"
+                        if (stats.pages > 1) words += " in " + stats.pages + " requests"
+                        if (stats.rowsKept !== stats.rowsFetched) words += ", " + stats.rowsKept + " matched"
+                        if (stats.oldest) {
+                            const from = new Date(stats.oldest)
+                            const sameDay = from.toDateString() === new Date().toDateString()
+                            words += " · oldest " + Qt.formatDateTime(from, sameDay ? "hh:mm" : "dd.MM. hh:mm")
+                        }
+                        if (stats.capped) words += " (stopped short)"
+                    }
+                    return words
+                }
+                ToolTip.visible: previewStatsArea.containsMouse && truncated
+                ToolTip.text: text
                 MouseArea {
-                    id: cancelArea
+                    id: previewStatsArea
                     anchors.fill: parent
-                    anchors.margins: -8
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.close()
+                    acceptedButtons: Qt.NoButton
                 }
             }
 
             Button {
-                id: saveButton
+                id: refreshButton
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.isNew ? "Add panel" : "Save panel"
-                highlighted: true
+                text: "Refresh"
+                flat: true
                 enabled: metricField.text.length > 0
                 Material.theme: Material.Dark
                 Material.accent: Theme.accent
-                onClicked: {
-                    const edited = root.panel
-                    edited.title = titleField.text.length > 0 ? titleField.text : metricField.text
-                    edited.description = descriptionField.text
-                    edited.type = typeBox.currentText
-                    edited.metric = metricField.text
-                    edited.groupBy = groupByField.editText
-                    edited.unit = unitBox.currentText
-                    edited.decimals = decimalsBox.value
-                    // Written whatever the type is, so that a panel switched to a line and back
-                    // finds the figure it was showing still chosen.
-                    edited.reduce = reduceBox.currentText
-                    edited.combine = combineBox.currentText
-                    edited.w = widthBox.value
-                    edited.h = heightBox.value
-                    // Built from what the panel already had rather than from the form alone: this
-                    // dialog edits one dimension, and a dashboard hand-written to filter on two
-                    // should not lose the second one by being opened here. The row's own dimension
-                    // is dropped first, so clearing the form clears the filter.
-                    const labels = ({})
-                    const existingLabels = root.panel.labels || ({})
-                    for (const key of Object.keys(existingLabels)) {
-                        if (key !== root.loadedFilterKey) labels[key] = existingLabels[key]
-                    }
-                    if (filterKeyField.editText.length > 0 && filterValueField.editText.length > 0) {
-                        labels[filterKeyField.editText] = filterValueField.editText
-                    }
-                    edited.labels = labels
-                    root.panelSaved(edited)
-                    root.close()
-                }
+                onClicked: root.runPreview()
             }
         }
+
+        PanelFrame {
+            width: parent.width
+            height: Math.max(200, previewPane.height - previewHeader.height - previewNote.height
+                                  - 2 * previewPane.spacing)
+            title: root.draft.title
+            subtitle: root.draft.metric + (root.draft.groupBy ? " · by " + root.draft.groupBy : "")
+            description: root.draft.description || ""
+            loading: root.previewData.loading === true
+            error: root.previewData.error || ""
+            warning: root.previewData.warning || ""
+
+            PanelBody {
+                anchors.fill: parent
+                panel: root.draft
+                panelData: root.previewData
+            }
         }
+
+        // The legend is where a split pattern shows whether it worked: one name per queue means
+        // it did, an ERN in full means a value the pattern did not match.
+        Text {
+            id: previewNote
+            width: parent.width
+            wrapMode: Text.WordWrap
+            color: Theme.textFaint
+            font.pixelSize: 10
+            text: "Fetched for the dashboard's current time range, again whenever the metric, filter, "
+                  + "split or \"Rows on one point\" changes. Nothing is saved until Save panel."
+        }
+    }
+
+    // Cancel and Save, under both panes and outside the form's scroll: with the form taller than
+    // the dialog they were the last row of it, and the one row that must always be on screen was
+    // the one that scrolled away.
+    Item {
+        id: footer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        // As tall as the tallest thing in it. A Material button is 52px against the 36 this
+        // row used to claim, so eight pixels of it hung outside the Column - invisible while
+        // the dialog was sized to its contents, and unreachable once it can scroll.
+        height: Math.max(36, saveButton.height)
+
+        Text {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Cancel"
+            color: cancelArea.containsMouse ? Theme.text : Theme.textMuted
+            font.pixelSize: 12
+            MouseArea {
+                id: cancelArea
+                anchors.fill: parent
+                anchors.margins: -8
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.close()
+            }
+        }
+
+        Button {
+            id: saveButton
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.isNew ? "Add panel" : "Save panel"
+            highlighted: true
+            enabled: metricField.text.length > 0
+            Material.theme: Material.Dark
+            Material.accent: Theme.accent
+            onClicked: {
+                const edited = root.formPanel()
+                root.panelSaved(edited)
+                root.close()
+            }
+        }
+    }
     }
 }

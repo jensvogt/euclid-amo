@@ -26,6 +26,10 @@ Item {
     // points minutes apart; a chart spanning days or months should widen it (e.g. "dd MMM"),
     // otherwise both ends read "00:00".
     property string timeFormat: "hh:mm"
+    // The range the data was fetched for, as ISO instants. When set, the time axis covers all of
+    // it even where there are no rows; empty fits the axis to the data, as it always did.
+    property string windowFrom: ""
+    property string windowTo: ""
     // Roughly how many horizontal gridlines to aim for; the actual count lands on round values.
     property int tickCount: 3
 
@@ -91,7 +95,7 @@ Item {
     }
 
     function buildPlot() {
-        const result = { series: [], tMin: 0, tMax: 0, vMin: 0, vMax: 0, dataTMin: 0, dataTMax: 0 }
+        const result = { series: [], tMin: 0, tMax: 0, vMin: 0, vMax: 0, dataTMin: 0, dataTMax: 0, timeAxis: false }
 
         const nonEmpty = (root.series || []).filter(s => s.points && s.points.length > 0 && !root.isHidden(s.name))
         if (nonEmpty.length === 0)
@@ -123,8 +127,20 @@ Item {
             result.series.push({ name: s.name, color: s.color, points: points })
         }
 
+        // Widened to the window asked for, never narrowed: a row just outside it - a bucket that
+        // started before the window did - still gets drawn. The span this gives is the window's,
+        // so it holds steady from one refresh to the next and a kept zoom is not taken for a
+        // change of period.
+        if (timeAxis) {
+            const from = Date.parse(root.windowFrom)
+            const to = Date.parse(root.windowTo)
+            if (!isNaN(from)) tMin = Math.min(tMin, from)
+            if (!isNaN(to)) tMax = Math.max(tMax, to)
+        }
+
         result.dataTMin = tMin
         result.dataTMax = tMax
+        result.timeAxis = timeAxis
 
         // Zooming narrows the window; every series keeps all of its points so its line still
         // enters and leaves the window at the edges, and painting clips to the plot area.
@@ -733,12 +749,21 @@ Item {
             // Axis ends, taken from the visible window rather than any one series
             ctx.fillStyle = "#9aa1ac"
             ctx.textAlign = "left"
-            const first = root.nearestPoint(plot.series[0].points, plot.tMin)
-            ctx.fillText(root.formatTime(first.timestamp), root.leftPad, height - 6)
-            ctx.textAlign = "right"
-            const longest = plot.series.reduce((a, b) => b.points.length > a.points.length ? b : a)
-            const last = root.nearestPoint(longest.points, plot.tMax)
-            ctx.fillText(root.formatTime(last.timestamp), width - root.rightPad, height - 6)
+            // On a time axis that is the window's own edges: with the axis spanning the range
+            // asked for, the nearest point can be hours inside it, and labelling the edge with it
+            // would hide the very gap the wider axis is there to show.
+            if (plot.timeAxis) {
+                ctx.fillText(root.formatTime(new Date(plot.tMin).toISOString()), root.leftPad, height - 6)
+                ctx.textAlign = "right"
+                ctx.fillText(root.formatTime(new Date(plot.tMax).toISOString()), width - root.rightPad, height - 6)
+            } else {
+                const first = root.nearestPoint(plot.series[0].points, plot.tMin)
+                ctx.fillText(root.formatTime(first.timestamp), root.leftPad, height - 6)
+                ctx.textAlign = "right"
+                const longest = plot.series.reduce((a, b) => b.points.length > a.points.length ? b : a)
+                const last = root.nearestPoint(longest.points, plot.tMax)
+                ctx.fillText(root.formatTime(last.timestamp), width - root.rightPad, height - 6)
+            }
         }
 
         Connections {

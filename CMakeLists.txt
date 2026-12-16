@@ -91,6 +91,7 @@ qt_add_qml_module(euclid-amo
         qml/components/DashboardGrid.qml
         qml/components/PanelFrame.qml
         qml/components/PanelEditor.qml
+        qml/components/PanelBody.qml
         qml/components/MetricPicker.qml
         qml/components/DashboardDialog.qml
         qml/components/StatusBar.qml
