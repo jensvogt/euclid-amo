@@ -1,24 +1,5 @@
 Package: euclid-amo
 Architecture: amd64
-Version: 1.0.13
-Priority: optional
-Section: utils
-Maintainer: Dr. Jens Vogt <jensvogt@users.noreply.github.com>
-Installed-Size: 67561
-Depends: libbrotli1 (>= 0.6.0), libc6 (>= 2.35), libegl1, libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.9.1), libgcc-s1 (>= 3.4), libglib2.0-0 (>= 2.45.6), libglx0, libice6 (>= 1:1.0.0), libopengl0, libsm6, libstdc++6 (>= 12), libx11-6, libx11-xcb1 (>= 2:1.7.5), libxcb-cursor0 (>= 0.0.99), libxcb-glx0, libxcb-icccm4 (>= 0.4.1), libxcb-image0 (>= 0.2.1), libxcb-keysyms1 (>= 0.4.0), libxcb-randr0 (>= 1.12), libxcb-render-util0, libxcb-render0, libxcb-shape0, libxcb-shm0 (>= 1.10), libxcb-sync1, libxcb-xfixes0, libxcb-xkb1, libxcb1 (>= 1.8), libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0), libzstd1 (>= 1.4.0), zlib1g (>= 1:1.2.3.4)
-Filename: pool/main/e/euclid-amo/euclid-amo-1.0.13-amd64.deb
-Size: 22701972
-MD5sum: 8cd5807fa72f11e3ccdb408123acf792
-SHA1: b06d4753a0eebb0f98d3737e49ba6325f7447d7e
-SHA256: 8f03a5ee2f12f154abff208d38e9a3069b93b43b75c9bb5e6d37232e1c3fb859
-SHA512: 7eabbab8e445bf6afc68ddeaf02e00207758c9b9e828afc0c97e16f2efb29d5c9e8431ea874e9d2ea975a79f638503897e37ff132445cdaa8d734edd989ac634
-Homepage: https://github.com/jensvogt/euclid-amo
-Description: Qt 6 dashboard wall over euclid's monitoring module (EMO)
-License: unknown
-Vendor: Euclid
-
-Package: euclid-amo
-Architecture: amd64
 Version: 1.0.14
 Priority: optional
 Section: utils
@@ -88,6 +69,25 @@ MD5sum: 7c4887acd078383563642c39cf0a4bae
 SHA1: cf48a41ffbf1d41e4a42af492eb116be6d8a6018
 SHA256: 27d5fd507e63a8be4f4b7aa8d4e1f2969411cc0e7d5da88225948a5f376f0f03
 SHA512: 15342cceefd53820cab46e74625df43ac5889a73b1335f15946aa9f4771c6525b8b0cd13f0236c2e3ce79ef91cec3de158082a14c63b3e98e27eaf63bf42f4fd
+Homepage: https://github.com/jensvogt/euclid-amo
+Description: Qt 6 dashboard wall over euclid's monitoring module (EMO)
+License: unknown
+Vendor: Euclid
+
+Package: euclid-amo
+Architecture: amd64
+Version: 1.0.18
+Priority: optional
+Section: utils
+Maintainer: Dr. Jens Vogt <jensvogt@users.noreply.github.com>
+Installed-Size: 68628
+Depends: libbrotli1 (>= 0.6.0), libc6 (>= 2.35), libegl1, libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.9.1), libgcc-s1 (>= 3.4), libglib2.0-0 (>= 2.45.6), libglx0, libice6 (>= 1:1.0.0), libopengl0, libsm6, libstdc++6 (>= 12), libx11-6, libx11-xcb1 (>= 2:1.7.5), libxcb-cursor0 (>= 0.0.99), libxcb-glx0, libxcb-icccm4 (>= 0.4.1), libxcb-image0 (>= 0.2.1), libxcb-keysyms1 (>= 0.4.0), libxcb-randr0 (>= 1.12), libxcb-render-util0, libxcb-render0, libxcb-shape0, libxcb-shm0 (>= 1.10), libxcb-sync1, libxcb-xfixes0, libxcb-xkb1, libxcb1 (>= 1.8), libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0), libzstd1 (>= 1.4.0), zlib1g (>= 1:1.2.3.4)
+Filename: pool/main/e/euclid-amo/euclid-amo-1.0.18-amd64.deb
+Size: 22915096
+MD5sum: 24c9be8ee5b3a6bb3ddbd69dacd6e888
+SHA1: e9d34439758251afcf357ea52d3be1c17c4fb177
+SHA256: 55946bad0b928a0ca3138b24ef934b3f513aac68b59c3497d02e8f18645ae2f6
+SHA512: 9ae4f3858d7831f74707ef4aa2df8f92e9870a3fe9160c41f6757b39d8bdad1be9547a147411e97dc9660000c129c14160a5090add87130e5d03a79b321a3978
 Homepage: https://github.com/jensvogt/euclid-amo
 Description: Qt 6 dashboard wall over euclid's monitoring module (EMO)
 License: unknown
