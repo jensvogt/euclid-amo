@@ -400,7 +400,10 @@ ApplicationWindow {
     // The same fetch for a dashboard that is not the one on screen. A detached window keeps the
     // range it was detached with, so the window asked for and the tier it is read from come from
     // that dashboard rather than from the bar.
-    function fetchPanelFor(dashboard, panel, detachedName) {
+    //
+    // `previewId` is the editor's: the panel is fetched the same way, but the answer goes to the
+    // editor's preview rather than onto the wall.
+    function fetchPanelFor(dashboard, panel, detachedName, previewId) {
         if (!window.loggedIn || !panel.metric) return
 
         // A detached window's range is the one its toolbar is set to, not the one the copy was
@@ -414,16 +417,25 @@ ApplicationWindow {
 
         const state = {loading: true, windowFrom: from, windowTo: to || new Date().toISOString()}
         window.outstanding++
-        if (detachedName) window.setDetachedState(detachedName, panel.id, state)
+        if (previewId) panelEditor.applyPreview(previewId, state)
+        else if (detachedName) window.setDetachedState(detachedName, panel.id, state)
         else window.setPanelState(panel.id, state)
 
-        const requestId = detachedName ? panel.id + window.detachedMark + detachedName : panel.id
+        const requestId = previewId ? previewId
+                        : (detachedName ? panel.id + window.detachedMark + detachedName : panel.id)
         emoClient.fetchSeries(requestId, panel.metric, panel.labels || ({}), panel.groupBy || "",
-                              from, to, range.resolution, panel.combine || "none", 1000)
+                              from, to, range.resolution, panel.combine || "none",
+                              panel.labelPatterns || ({}), panel.groupByPattern || "", 1000)
     }
 
     // Splits what fetchPanelFor() put together, and applies the answer to whichever map asked.
     function applyAnswer(requestId, state) {
+        // Before the detached mark is looked for: a preview id is not a panel id, and must not be
+        // taken apart as one.
+        if (requestId.startsWith(panelEditor.previewPrefix)) {
+            panelEditor.applyPreview(requestId, state)
+            return
+        }
         const mark = requestId.indexOf(window.detachedMark)
         if (mark < 0) {
             window.setPanelState(requestId, state)
@@ -556,6 +568,10 @@ ApplicationWindow {
             })
             window.outstanding = Math.max(0, window.outstanding - 1)
             window.lastUpdated = Qt.formatDateTime(new Date(), "hh:mm:ss")
+        }
+
+        function onSeriesStats(panelId, stats) {
+            window.applyAnswer(panelId, {stats: stats})
         }
 
         function onSeriesAmbiguous(panelId, message) {
@@ -819,6 +835,7 @@ ApplicationWindow {
         // How many rows the wall shows at its current size, which is what the editor offers as the
         // height that fills the window rather than a limit.
         visibleRows: grid.rowsIn(wall.height)
+        onPreviewRequested: (panel, requestId) => window.fetchPanelFor(window.dashboard, panel, "", requestId)
         onPanelSaved: (panel) => {
             if (panelEditor.isNew) {
                 window.addPanel(panel)

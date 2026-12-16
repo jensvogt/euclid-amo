@@ -129,98 +129,10 @@ Item {
                 onRemoveRequested: root.panelRemoveRequested(cell.modelData.id)
                 onDuplicateRequested: root.panelDuplicateRequested(cell.modelData.id)
 
-                Loader {
+                PanelBody {
                     anchors.fill: parent
-                    sourceComponent: {
-                        switch (cell.modelData.type) {
-                        case "stat": return statComponent
-                        case "gauge": return gaugeComponent
-                        case "bar": return barComponent
-                        case "status": return statusComponent
-                        default: return lineComponent
-                        }
-                    }
-                }
-            }
-
-            Component {
-                id: lineComponent
-                LineChart {
-                    // The chart takes {name, color, points}; the colour is assigned here so that
-                    // the legend, the bars and the sparklines all draw the same series the same.
-                    series: {
-                        const source = cell.panelData.series || []
-                        const out = []
-                        for (let i = 0; i < source.length; ++i) {
-                            out.push({name: source[i].name, color: Theme.seriesColor(i), points: source[i].points})
-                        }
-                        return out
-                    }
-                    // The panel's unit, whatever it is. It used to be "%" or nothing, which left
-                    // every other unit - bytes above all - drawn as a bare number.
-                    unit: cell.modelData.unit || ""
-                    decimals: cell.modelData.decimals || 0
-                    timeFormat: root.editing ? "hh:mm" : "hh:mm"
-                }
-            }
-
-            Component {
-                id: barComponent
-                BarChart {
-                    series: cell.panelData.series || []
-                    unit: cell.modelData.unit || ""
-                    decimals: cell.modelData.decimals || 0
-                    reduce: cell.modelData.reduce || "latest"
-                }
-            }
-
-            Component {
-                id: statusComponent
-                StatusStrip {
-                    series: cell.panelData.series || []
-                    unit: cell.modelData.unit || ""
-                    decimals: cell.modelData.decimals || 0
-                    // The window the panel was fetched for, so that time with nothing in it is
-                    // drawn rather than left off the end.
-                    windowFrom: cell.panelData.windowFrom || ""
-                    windowTo: cell.panelData.windowTo || ""
-                }
-            }
-
-            Component {
-                id: statComponent
-                StatPanel {
-                    // Which figure over the window the number is, in the vocabulary BarChart
-                    // already uses. Chosen here rather than inside StatPanel because EmoClient has
-                    // derived all three already, over every row the query returned - so a metric
-                    // split into several series totals to the sum of the bars a bar panel would
-                    // draw for it, rather than to whichever series happened to come first.
-                    value: {
-                        switch (cell.modelData.reduce) {
-                        case "total": return cell.panelData.total || 0
-                        case "max": return cell.panelData.maximum || 0
-                        default: return cell.panelData.latest || 0
-                        }
-                    }
-                    points: (cell.panelData.series && cell.panelData.series.length > 0)
-                            ? cell.panelData.series[0].points : []
-                    unit: cell.modelData.unit || ""
-                    decimals: cell.modelData.decimals || 0
-                }
-            }
-
-            Component {
-                id: gaugeComponent
-                GaugePanel {
-                    value: cell.panelData.latest || 0
-                    minimum: cell.modelData.minimum !== undefined ? cell.modelData.minimum : 0
-                    // A gauge needs a ceiling, and the unit says where it is: a ratio fills at 1
-                    // where a percentage fills at 100. Either way the panel's own maximum wins.
-                    maximum: cell.modelData.maximum !== undefined
-                             ? cell.modelData.maximum
-                             : (cell.modelData.unit === "ratio" ? 1 : 100)
-                    unit: cell.modelData.unit || "%"
-                    decimals: cell.modelData.decimals || 0
+                    panel: cell.modelData
+                    panelData: cell.panelData
                 }
             }
 

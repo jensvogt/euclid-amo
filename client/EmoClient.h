@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QMap>
 #include <QObject>
 #include <QSet>
@@ -8,7 +9,29 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
+#include <memory>
+
 class EuclidBaseClient;
+
+// One series being read, across as many pages as it takes. Shared between the requests of one
+// fetch and dropped with the last of them.
+struct SeriesFetch {
+    // Enough for a week of five-minute rows across a few dozen series, and a bound on how long a
+    // panel can keep a fetch going for a window it cannot cover.
+    static constexpr int maximumPages = 20;
+
+    QString panelId;
+    QString fromIso;
+    int limit = 500;
+    int pages = 0;
+    QString lastOldest;
+    QJsonArray items;
+    QSet<QString> seen;
+    // Turns the rows into the chart once every page is in: (rows newest first, pages read,
+    // whether the paging stopped short of the window's start).
+    std::function<void(const QJsonArray &, int, bool)> process;
+};
 
 // EMO (monitoring) reads, shaped for a dashboard rather than for a page.
 //
@@ -35,10 +58,23 @@ public:
     // apart and reports the panel as ambiguous; "average", "sum", "max" and "min" fold them into
     // one point. Averaging is the one worth naming: it is how a figure "across all instances" is
     // asked for, and it only means that if the instances are told apart by a dimension at all.
+    //
+    // `labelPatterns` is a filter by regular expression rather than by value, for dimensions whose
+    // values are renamed under the same thing - an internal queue gets a new ERN, and an exact
+    // filter on the old one charts nothing from then on. EMO filters only on equality, so these
+    // keys are left out of the request and applied here to the rows that come back. A plain word
+    // is a valid pattern and means "contains"; anchor it with ^ for "starts with".
+    //
+    // `groupByPattern` names the series by part of the split value instead of all of it: the first
+    // capture group if the pattern has one, otherwise the whole match. Every queue whose ERN
+    // reduces to the same name lands on the same line, and "combine" decides what overlapping
+    // rows become.
     Q_INVOKABLE void fetchSeries(const QString &panelId, const QString &metricName,
                                  const QVariantMap &labels, const QString &groupBy,
                                  const QString &fromIso, const QString &toIso,
-                                 const QString &resolution, const QString &combine, int limit = 500);
+                                 const QString &resolution, const QString &combine,
+                                 const QVariantMap &labelPatterns = {}, const QString &groupByPattern = {},
+                                 int limit = 500);
 
     // What there is to chart: every metric name stored, with the label keys seen on it and the
     // values seen under each.
@@ -103,12 +139,17 @@ signals:
     // line joins values that are not successive readings of one thing. Its own signal rather than
     // an error: the panel keeps its chart and says what would make it a chart of one series.
     void seriesAmbiguous(const QString &panelId, const QString &message);
+    // What was read to draw a panel: {rowsFetched, rowsKept, pages, capped, oldest, newest}.
+    // After seriesLoaded and before seriesAmbiguous.
+    void seriesStats(const QString &panelId, const QVariantMap &stats);
 
     // [{name, labelKeys: [...], labelValues: {key: [value, ...]}}], by metric name.
     void catalogLoaded(const QVariantList &metrics);
     void catalogFailed(const QString &message);
 
 private:
+    void fetchSeriesPage(const std::shared_ptr<SeriesFetch> &fetch, const QJsonObject &body);
+
     // One tier's answer folded into m_catalog, then the whole of it emitted. Merging rather than
     // replacing is the point: the two reads arrive separately and neither is complete alone.
     void mergeCatalog(const QJsonArray &items);
