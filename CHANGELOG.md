@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.18](https://github.com/jensvogt/euclid-amo/compare/1.0.17...v1.0.18) (2026-12-16)
+
+
+### Bug Fixes
+
+* panel dialog, add preview ([1453eba](https://github.com/jensvogt/euclid-amo/commit/1453eba758c7c2d07f1f113d6db0ebceb3b931d2))
+
 ## [1.0.17](https://github.com/jensvogt/euclid-amo/compare/1.0.16...v1.0.17) (2026-11-07)
 
 
