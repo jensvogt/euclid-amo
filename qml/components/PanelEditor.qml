@@ -49,12 +49,15 @@ Dialog {
         const split = groupByField.editText
         const filterKey = filterKeyField.editText
         const filterValue = filterValueField.editText
+        // Its list is every metric name in the catalog, so it is wiped by the swap like the rest.
+        const maximumMetric = maximumMetricBox.editText
 
         root.catalogSnapshot = root.catalog
 
         groupByField.editText = split
         filterKeyField.editText = filterKey
         filterValueField.editText = filterValue
+        maximumMetricBox.editText = maximumMetric
     }
 
     // The panel being edited, or an empty map for a new one.
@@ -80,6 +83,19 @@ Dialog {
     // own; the answer comes back through previewData. The id changes with every request so that a
     // slow answer to an earlier form cannot land on top of the one for the current form.
     signal previewRequested(var panel, string requestId)
+
+    // The dimensions of the metric in the field, asked for whenever it settles on a new name: the
+    // catalog alone can miss a label that was added minutes ago. Answers arrive as a new catalog.
+    signal labelsWanted(string metricName)
+    Timer {
+        id: labelsTimer
+        interval: 500
+        onTriggered: if (root.visible && metricField.text.length > 0) root.labelsWanted(metricField.text)
+    }
+    Connections {
+        target: metricField
+        function onTextChanged() { labelsTimer.restart() }
+    }
     property string previewRequestId: ""
     property int previewSequence: 0
     property var previewData: ({})
@@ -101,6 +117,8 @@ Dialog {
         // finds the figure it was showing still chosen.
         edited.reduce = reduceBox.currentText
         edited.combine = combineBox.currentText
+        // Kept whatever the type, like reduce; only a gauge reads it.
+        edited.maximumMetric = maximumMetricBox.editText
         edited.w = widthBox.value
         edited.h = heightBox.value
         // Built from what the panel already had rather than from the form alone: this
@@ -137,7 +155,8 @@ Dialog {
     // fetched again.
     readonly property string fetchKey: JSON.stringify([root.draft.metric, root.draft.labels,
                                                        root.draft.labelPatterns, root.draft.groupBy,
-                                                       root.draft.groupByPattern, root.draft.combine])
+                                                       root.draft.groupByPattern, root.draft.combine,
+                                                       root.draft.type, root.draft.maximumMetric])
 
     function runPreview() {
         if (!root.visible || root.draft.metric.length === 0) return
@@ -187,6 +206,7 @@ Dialog {
         heightBox.value = root.panel.h || 6
         groupByField.editText = root.panel.groupBy || ""
         groupByPatternField.text = root.panel.groupByPattern || ""
+        maximumMetricBox.editText = root.panel.maximumMetric || ""
 
         // The filter the panel already carries, put back into the form. It used to be cleared here
         // whatever the panel held, which made the filter look like it had not been saved - and then
@@ -210,6 +230,7 @@ Dialog {
 
         root.previewData = ({})
         root.open()
+        if (metricField.text.length > 0) root.labelsWanted(metricField.text)
         root.runPreview()
     }
 
@@ -325,7 +346,13 @@ Dialog {
     MetricPicker {
         id: metricPicker
         parent: Overlay.overlay
-        onMetricChosen: (name) => metricField.text = name
+        // One picker for both metric fields; which one it was opened for decides where the
+        // choice goes.
+        property bool forMaximum: false
+        onMetricChosen: (name) => {
+            if (forMaximum) maximumMetricBox.editText = name
+            else metricField.text = name
+        }
     }
 
     // Never taller than the window it is centred in. The form is long - a metric, eight settings,
@@ -395,7 +422,10 @@ Dialog {
                     anchors.verticalCenter: parent.verticalCenter
                     Material.theme: Material.Dark
                     Material.accent: Theme.accent
-                    onClicked: metricPicker.openFor(metricField.text, root.catalog)
+                    onClicked: {
+                        metricPicker.forMaximum = false
+                        metricPicker.openFor(metricField.text, root.catalog)
+                    }
                 }
             }
         }
@@ -698,6 +728,49 @@ Dialog {
                     model: ["latest", "max", "total"]
                     Material.theme: Material.Dark
                     Material.accent: Theme.accent
+                }
+            }
+
+            // A gauge's ceiling as a series rather than a number, for a ceiling that moves - a
+            // pool's module-max-instances against its module-instances. Read with the panel's own
+            // filter and split, so it is the same module's. Last, beside reduce, for the reason
+            // given there; the two are never shown together.
+            Column {
+                width: (parent.width - 14) / 2
+                spacing: 3
+                visible: typeBox.currentText === "gauge"
+                Text { text: "Maximum from metric (optional)"; color: Theme.textFaint; font.pixelSize: 10 }
+                Row {
+                    width: parent.width
+                    spacing: 8
+
+                    ComboBox {
+                        id: maximumMetricBox
+                        width: parent.width - maximumBrowseButton.width - 8
+                        editable: true
+                        // Empty first, which is how the setting is taken away again.
+                        model: [""].concat(root.catalogSnapshot.map(metric => metric.name))
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                        ToolTip.visible: hovered
+                        ToolTip.text: "The gauge's maximum is this metric's latest value, under the same filter - "
+                                      + "e.g. module-max-instances for module-instances. Empty for a fixed scale."
+                        ToolTip.delay: 600
+                    }
+
+                    // The same picker the panel's own metric is chosen with: a flat list of every
+                    // name is no way to find the one beside the metric already picked.
+                    Button {
+                        id: maximumBrowseButton
+                        text: "Browse…"
+                        anchors.verticalCenter: parent.verticalCenter
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                        onClicked: {
+                            metricPicker.forMaximum = true
+                            metricPicker.openFor(maximumMetricBox.editText || metricField.text, root.catalog)
+                        }
+                    }
                 }
             }
         }

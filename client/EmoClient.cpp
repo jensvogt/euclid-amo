@@ -403,6 +403,28 @@ void EmoClient::fetchCatalog(const int limit) {
     }
 }
 
+// The dimensions of one metric, read from its own recent rows and added to the catalog. The
+// catalog's reads cover every metric at once, so a busy installation can fill the RAW read with
+// other metrics' rows, and a label first written today is not in the DAY tier until the day is
+// rolled up - which together hide a dimension that has just been added, exactly when somebody
+// opens the editor to use it.
+void EmoClient::fetchMetricLabels(const QString &metricName, const int limit) {
+    if (metricName.isEmpty()) return;
+
+    QJsonObject body;
+    body["name"] = metricName;
+    body["limit"] = limit;
+    body["resolution"] = QStringLiteral("RAW");
+
+    m_base->post("emo", "list", body, true,
+         [this](const QJsonObject &response) {
+             mergeCatalog(response.value("items").toArray());
+         },
+         [this](const QString &message) {
+             emit catalogFailed(message);
+         });
+}
+
 // ── Saved dashboards ─────────────────────────────────────────────────────────
 //
 // Thin by design: EMO owns what a dashboard is keyed by and who it belongs to, so there is nothing

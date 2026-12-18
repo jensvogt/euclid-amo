@@ -7,7 +7,8 @@ Item {
     id: root
 
     // The panel's settings and its fetched state - {series, latest, minimum, maximum, total,
-    // windowFrom, windowTo} - as Main keeps them.
+    // windowFrom, windowTo, limit} - as Main keeps them. `limit` is the latest value of a gauge's
+    // maximumMetric, when it has one.
     property var panel: ({})
     property var panelData: ({})
 
@@ -100,11 +101,15 @@ Item {
         GaugePanel {
             value: root.panelData.latest || 0
             minimum: root.panel.minimum !== undefined ? root.panel.minimum : 0
-            // A gauge needs a ceiling, and the unit says where it is: a ratio fills at 1
-            // where a percentage fills at 100. Either way the panel's own maximum wins.
-            maximum: root.panel.maximum !== undefined
-                     ? root.panel.maximum
-                     : (root.panel.unit === "ratio" ? 1 : 100)
+            // A gauge needs a ceiling. Read from a second series when the panel names one
+            // ("Maximum from metric" - a pool's module-max-instances against its
+            // module-instances), since such a ceiling moves; otherwise the panel's own
+            // maximum, and failing that the unit: a ratio fills at 1, a percentage at 100.
+            maximum: (root.panel.maximumMetric && root.panelData.limit > 0)
+                     ? root.panelData.limit
+                     : root.panel.maximum !== undefined
+                       ? root.panel.maximum
+                       : (root.panel.unit === "ratio" ? 1 : 100)
             unit: root.panel.unit || "%"
             decimals: root.panel.decimals || 0
         }
