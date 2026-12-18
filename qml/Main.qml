@@ -78,6 +78,10 @@ ApplicationWindow {
     // What separates a detached request from the main wall's in the id handed to EmoClient, which
     // echoes it back untouched. "@" cannot occur in a generated panel id ("p" + a timestamp).
     readonly property string detachedMark: "@"
+    // Appended to a request id for a gauge's second series, its maximum - see fetchPanelFor().
+    // Taken off before anything else reads the id, so a panel, detached or preview id keeps
+    // meaning what it did.
+    readonly property string limitMark: "|limit"
 
     readonly property var panels: window.dashboard.panels || []
 
@@ -426,6 +430,23 @@ ApplicationWindow {
         emoClient.fetchSeries(requestId, panel.metric, panel.labels || ({}), panel.groupBy || "",
                               from, to, range.resolution, panel.combine || "none",
                               panel.labelPatterns || ({}), panel.groupByPattern || "", 1000)
+
+        // A gauge whose ceiling is itself a series - module-max-instances beside module-instances -
+        // reads it with the same filter, so it is the same module's ceiling and over the same window.
+        if (panel.type === "gauge" && panel.maximumMetric) {
+            window.outstanding++
+            emoClient.fetchSeries(requestId + window.limitMark, panel.maximumMetric, panel.labels || ({}),
+                                  panel.groupBy || "", from, to, range.resolution, panel.combine || "none",
+                                  panel.labelPatterns || ({}), panel.groupByPattern || "", 1000)
+        }
+    }
+
+    function isLimitRequest(requestId) {
+        return requestId.endsWith(window.limitMark)
+    }
+
+    function limitOwner(requestId) {
+        return requestId.substring(0, requestId.length - window.limitMark.length)
     }
 
     // Splits what fetchPanelFor() put together, and applies the answer to whichever map asked.
@@ -559,6 +580,13 @@ ApplicationWindow {
         target: emoClient
 
         function onSeriesLoaded(panelId, series, latest, minimum, maximum, total) {
+            if (window.isLimitRequest(panelId)) {
+                // Only its latest value matters: the gauge is now against its ceiling now.
+                // 0 when nothing was recorded, which PanelBody reads as "use the panel's own".
+                window.applyAnswer(window.limitOwner(panelId), {limit: series.length > 0 ? latest : 0})
+                window.outstanding = Math.max(0, window.outstanding - 1)
+                return
+            }
             window.applyAnswer(panelId, {
                 series: series, latest: latest, minimum: minimum, maximum: maximum, total: total,
                 // Cleared here and set by onSeriesAmbiguous below, which arrives after this one:
@@ -571,14 +599,24 @@ ApplicationWindow {
         }
 
         function onSeriesStats(panelId, stats) {
+            // The panel's stats are about its own series, not its ceiling's.
+            if (window.isLimitRequest(panelId)) return
             window.applyAnswer(panelId, {stats: stats})
         }
 
         function onSeriesAmbiguous(panelId, message) {
+            if (window.isLimitRequest(panelId)) return
             window.applyAnswer(panelId, {warning: message})
         }
 
         function onSeriesFailed(panelId, message) {
+            if (window.isLimitRequest(panelId)) {
+                // Not an error on the panel: its value loaded, and the gauge falls back to its
+                // own maximum rather than going blank over the ceiling.
+                window.applyAnswer(window.limitOwner(panelId), {limit: 0})
+                window.outstanding = Math.max(0, window.outstanding - 1)
+                return
+            }
             window.applyAnswer(panelId, {loading: false, error: message})
             window.outstanding = Math.max(0, window.outstanding - 1)
         }
@@ -836,6 +874,7 @@ ApplicationWindow {
         // height that fills the window rather than a limit.
         visibleRows: grid.rowsIn(wall.height)
         onPreviewRequested: (panel, requestId) => window.fetchPanelFor(window.dashboard, panel, "", requestId)
+        onLabelsWanted: (metricName) => emoClient.fetchMetricLabels(metricName, 1000)
         onPanelSaved: (panel) => {
             if (panelEditor.isNew) {
                 window.addPanel(panel)

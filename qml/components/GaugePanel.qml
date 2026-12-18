@@ -14,8 +14,11 @@ Item {
     property real maximum: 100
     property string unit: "%"
     property int decimals: 0
-    property real warnAbove: 70
-    property real badAbove: 90
+    // Where the arc turns amber and red, as a share of the range rather than as values: a gauge
+    // whose maximum comes from a series - a pool against its ceiling - has no fixed scale for an
+    // absolute threshold to mean anything on. On a 0-100 percentage the two read the same.
+    property real warnFraction: 0.7
+    property real badFraction: 0.9
 
     readonly property real fraction: {
         const span = root.maximum - root.minimum
@@ -24,8 +27,8 @@ Item {
     }
 
     readonly property color arcColor: {
-        if (root.value >= root.badAbove) return Theme.bad
-        if (root.value >= root.warnAbove) return Theme.warn
+        if (root.fraction >= root.badFraction) return Theme.bad
+        if (root.fraction >= root.warnFraction) return Theme.warn
         return Theme.good
     }
 
@@ -87,5 +90,6 @@ Item {
     }
 
     onValueChanged: arc.requestPaint()
+    onMinimumChanged: arc.requestPaint()
     onMaximumChanged: arc.requestPaint()
 }

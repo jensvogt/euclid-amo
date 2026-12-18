@@ -93,6 +93,11 @@ public:
     // Either tier alone leaves a hole; the union has none worth caring about. catalogLoaded() is
     // emitted after each answer with everything known so far, so a failure of one still leaves the
     // picker populated from the other.
+    // One metric's dimensions from its own recent rows, merged into what fetchCatalog() has read
+    // and emitted the same way. For the editor, so a label added minutes ago is offered for the
+    // metric being edited however much else the installation is writing.
+    Q_INVOKABLE void fetchMetricLabels(const QString &metricName, int limit = 1000);
+
     Q_INVOKABLE void fetchCatalog(int limit = 2000);
 
     // ── Saved dashboards ─────────────────────────────────────────────────────
