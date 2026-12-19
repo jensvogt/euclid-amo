@@ -31,12 +31,20 @@ int main(int argc, char *argv[]) {
     // The counterpart to --namespace, for a user who may work in more than one account: without it
     // a session starts in the account the user was registered in, which is what every session did
     // before an account could be chosen at all.
+    // The same wall from the server rather than from this machine's disk: a configuration saved to
+    // EMO with "Save to server", so a screen can be pointed at the team's dashboards without them
+    // having been loaded on it by hand first. Combined with --dashboard, that picks which of the
+    // configuration's dashboards is shown.
+    const QCommandLineOption serverDashboardOption(QStringList{"server-dashboard", "s"},
+            "Saved configuration to load from the server on start; --dashboard then picks which of its dashboards to show.",
+            "configuration");
     const QCommandLineOption accountOption(QStringList{"account", "a"}, "Account to work in after signing in; defaults to your home account.", "account");
     parser.addOption(userOption);
     parser.addOption(passwordOption);
     parser.addOption(namespaceOption);
     parser.addOption(accountOption);
     parser.addOption(dashboardOption);
+    parser.addOption(serverDashboardOption);
     parser.process(app);
 
     QQuickStyle::setStyle("Material");
@@ -91,6 +99,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("cliNamespace", parser.value(namespaceOption));
     engine.rootContext()->setContextProperty("cliAccount", parser.value(accountOption));
     engine.rootContext()->setContextProperty("cliDashboard", parser.value(dashboardOption));
+    engine.rootContext()->setContextProperty("cliServerDashboard", parser.value(serverDashboardOption));
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QGuiApplication::exit(-1); }, Qt::QueuedConnection);
