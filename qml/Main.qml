@@ -885,10 +885,20 @@ ApplicationWindow {
             // of the corner grip does: the grid refuses an overlap rather than pushing the
             // neighbours aside, so a panel that no longer fits where it stands keeps the size it
             // had and is told why. Everything else on the panel is saved either way.
+            //
+            // The same for a position typed into the Size & position tab: a place that is taken, or
+            // a size that does not fit at the new place, puts the panel back where and as it was.
             const previous = window.panelById(panel.id)
             if (previous && !grid.isFree(panel.id, panel.x, panel.y, panel.w, panel.h)) {
-                window.showNotice("No room for " + panel.w + "×" + panel.h + " here - "
-                                  + "\"" + panel.title + "\" stays " + previous.w + "×" + previous.h + ".")
+                const moved = panel.x !== previous.x || panel.y !== previous.y
+                const resized = panel.w !== previous.w || panel.h !== previous.h
+                window.showNotice((moved && !resized
+                                   ? "Column " + panel.x + ", row " + panel.y + " is taken"
+                                   : "No room for " + panel.w + "×" + panel.h
+                                     + (moved ? " at column " + panel.x + ", row " + panel.y : " here"))
+                                  + " - \"" + panel.title + "\" stays as it was.")
+                panel.x = previous.x
+                panel.y = previous.y
                 panel.w = previous.w
                 panel.h = previous.h
             }

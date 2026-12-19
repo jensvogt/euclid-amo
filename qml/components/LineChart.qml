@@ -29,6 +29,15 @@ Item {
     // The range the data was fetched for, as ISO instants. When set, the time axis covers all of
     // it even where there are no rows; empty fits the axis to the data, as it always did.
     property string windowFrom: ""
+    // How the lines are drawn, from the panel's Graphics tab. The defaults are what every line
+    // chart drew before they could be chosen, so a panel saved without them looks as it did.
+    property real lineWidth: 2
+    // Which values get a dot: "last" only the newest of each series, "all" every one, "none" none.
+    property string pointMode: "last"
+    property real pointSize: 3
+    // The tint under a line: "auto" only when there is one series - several overlapping fills read
+    // as mud - "always" or "never".
+    property string fillMode: "auto"
     property string windowTo: ""
     // Roughly how many horizontal gridlines to aim for; the actual count lands on round values.
     property int tickCount: 3
@@ -699,13 +708,15 @@ Item {
             ctx.rect(root.leftPad, root.topPad, plotWidth, plotHeight)
             ctx.clip()
 
+            const filled = root.fillMode === "always"
+                           || (root.fillMode !== "never" && plot.series.length === 1)
+
             for (const s of plot.series) {
                 const pts = s.points
-                const singleSeries = plot.series.length === 1
 
-                if (singleSeries) {
-                    // Filled area under the line - only when there's just one series, since
-                    // several overlapping fills would just look muddy.
+                if (filled) {
+                    // Filled area under the line - by default only when there's just one series,
+                    // since several overlapping fills would just look muddy.
                     ctx.beginPath()
                     ctx.moveTo(root.xFor(pts[0].t), root.topPad + plotHeight)
                     for (const p of pts) ctx.lineTo(root.xFor(p.t), root.yFor(p.value))
@@ -726,14 +737,23 @@ Item {
                     else ctx.lineTo(x, y)
                 }
                 ctx.strokeStyle = s.color
-                ctx.lineWidth = 2
+                ctx.lineWidth = root.lineWidth
                 ctx.stroke()
 
-                // Latest point marker
-                ctx.beginPath()
-                ctx.arc(root.xFor(pts[pts.length - 1].t), root.yFor(pts[pts.length - 1].value), 3, 0, 2 * Math.PI)
-                ctx.fillStyle = s.color
-                ctx.fill()
+                // Point markers: the latest only, every value, or none. One path for all of a
+                // series' dots, so marking a thousand points is one fill rather than a thousand.
+                if (root.pointMode !== "none" && root.pointSize > 0) {
+                    ctx.beginPath()
+                    const from = root.pointMode === "all" ? 0 : pts.length - 1
+                    for (let i = from; i < pts.length; i++) {
+                        const x = root.xFor(pts[i].t)
+                        const y = root.yFor(pts[i].value)
+                        ctx.moveTo(x + root.pointSize, y)
+                        ctx.arc(x, y, root.pointSize, 0, 2 * Math.PI)
+                    }
+                    ctx.fillStyle = s.color
+                    ctx.fill()
+                }
             }
             ctx.restore()
 
@@ -772,6 +792,9 @@ Item {
             function onTicksChanged() { canvas.requestPaint() }
         }
         Component.onCompleted: requestPaint()
+        // The drawing options change nothing in the plot itself, so they ask for a repaint here.
+        readonly property var drawingStyle: [root.lineWidth, root.pointMode, root.pointSize, root.fillMode]
+        onDrawingStyleChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
 

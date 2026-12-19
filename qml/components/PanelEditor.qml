@@ -121,6 +121,16 @@ Dialog {
         edited.maximumMetric = maximumMetricBox.editText
         edited.w = widthBox.value
         edited.h = heightBox.value
+        // A new panel is placed by Main in the first free space, so only an existing one is moved.
+        if (!root.isNew) {
+            edited.x = columnBox.value
+            edited.y = rowBox.value
+        }
+        // Line drawing, kept whatever the type like reduce, so a switch to bar and back finds them.
+        edited.lineWidth = lineWidthBox.value
+        edited.points = pointsBox.currentText
+        edited.pointSize = pointSizeBox.value
+        edited.fill = fillBox.currentText
         // Built from what the panel already had rather than from the form alone: this
         // dialog edits one dimension, and a dashboard hand-written to filter on two
         // should not lose the second one by being opened here. The row's own dimension
@@ -204,6 +214,15 @@ Dialog {
         // The defaults a new panel is created at, which Main.addPanel used to apply on its own.
         widthBox.value = root.panel.w || 8
         heightBox.value = root.panel.h || 6
+        columnBox.value = root.panel.x || 0
+        rowBox.value = root.panel.y || 0
+        // What a line chart drew before these could be chosen - see LineChart.
+        lineWidthBox.value = root.panel.lineWidth > 0 ? root.panel.lineWidth : 2
+        pointsBox.currentIndex = Math.max(0, pointsBox.model.indexOf(root.panel.points || "last"))
+        pointSizeBox.value = root.panel.pointSize > 0 ? root.panel.pointSize : 3
+        fillBox.currentIndex = Math.max(0, fillBox.model.indexOf(root.panel.fill || "auto"))
+        // Every panel opens on what it reads, the tab most edits are for.
+        tabBar.currentIndex = 0
         groupByField.editText = root.panel.groupBy || ""
         groupByPatternField.text = root.panel.groupByPattern || ""
         maximumMetricBox.editText = root.panel.maximumMetric || ""
@@ -365,12 +384,46 @@ Dialog {
     contentItem: Item {
         // The preview has no height of its own to offer - it fills what the form leaves - so it
         // claims a floor here instead, for a form short enough to leave it cramped.
-        implicitHeight: Math.max(formScroll.implicitHeight, 460) + footer.height + 16
+        //
+        // The tallest tab rather than the open one, so the dialog does not change size as the
+        // tabs are switched; an invisible Column still lays its children out, so all three know.
+        implicitHeight: formHeading.height + 10 + tabBar.height + 14
+                        + Math.max(valuesTab.implicitHeight, positionTab.implicitHeight,
+                                   graphicsTab.implicitHeight, 460)
+                        + footer.height + 16
+
+    // The heading and the tabs stay put above the scrolling form: the tabs are how one gets
+    // around it, and a tab bar scrolled out of sight is no way to.
+    Text {
+        id: formHeading
+        anchors.left: parent.left
+        anchors.top: parent.top
+        text: root.isNew ? "Add panel" : "Edit panel"
+        color: Theme.text
+        font.pixelSize: 16
+        font.bold: true
+    }
+
+    TabBar {
+        id: tabBar
+        anchors.left: parent.left
+        anchors.top: formHeading.bottom
+        anchors.topMargin: 10
+        width: formScroll.width
+        Material.theme: Material.Dark
+        Material.accent: Theme.accent
+        background: null
+
+        TabButton { text: "Values" }
+        TabButton { text: "Size & position" }
+        TabButton { text: "Graphics" }
+    }
 
     ScrollView {
         id: formScroll
         anchors.left: parent.left
-        anchors.top: parent.top
+        anchors.top: tabBar.bottom
+        anchors.topMargin: 14
         anchors.bottom: footer.top
         anchors.bottomMargin: 16
         width: 512
@@ -381,436 +434,460 @@ Dialog {
         width: formScroll.availableWidth
         spacing: 14
 
-        Text {
-            text: root.isNew ? "Add panel" : "Edit panel"
-            color: Theme.text
-            font.pixelSize: 16
-            font.bold: true
-        }
-
-        // Outside the Grid and across the whole dialog, because it is the one field whose value is
-        // long: a metric name is a prefix and several words, and at half the width the names that
-        // differ only at the end read identically. Everything else here fits in half.
         Column {
+            id: valuesTab
             width: parent.width
-            spacing: 3
+            spacing: 14
+            visible: tabBar.currentIndex === 0
 
-            Text { text: "Metric"; color: Theme.textFaint; font.pixelSize: 10 }
-
-            Row {
+            // ── Values: what is read, and which of it. ─────────────────────────────────
+            Column {
                 width: parent.width
-                spacing: 8
-
-                TextField {
-                    id: metricField
-                    width: parent.width - browseButton.width - 8
-                    // No placeholder, unlike the other fields: Material floats one up onto the
-                    // border as soon as there is text, and this field almost always has some -
-                    // which would print a second label directly under the one above.
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                    // Typed as well as picked, deliberately - see the note at the top of the file.
-                    // The picker is the comfortable way in, not the only one.
-                    ToolTip.visible: hovered && metricField.text.length > 0
-                    ToolTip.text: metricField.text
-                    ToolTip.delay: 600
-                }
-
-                Button {
-                    id: browseButton
-                    text: "Browse…"
-                    anchors.verticalCenter: parent.verticalCenter
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                    onClicked: {
-                        metricPicker.forMaximum = false
-                        metricPicker.openFor(metricField.text, root.catalog)
-                    }
-                }
-            }
-        }
-
-        Grid {
-            width: parent.width
-            columns: 2
-            columnSpacing: 14
-            rowSpacing: 10
-
-            Column {
-                width: (parent.width - 14) / 2
                 spacing: 3
-                Text { text: "Title"; color: Theme.textFaint; font.pixelSize: 10 }
-                TextField {
-                    id: titleField
-                    width: parent.width
-                    placeholderText: "Shown in the panel header"
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
 
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Visualisation"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: typeBox
-                    width: parent.width
-                    model: ["line", "bar", "stat", "gauge", "status"]
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
+                Text { text: "Metric"; color: Theme.textFaint; font.pixelSize: 10 }
 
-            // Every cell here is half the dialog, and has to be: a Grid sizes a column to its
-            // widest item, so one full-width cell in the left column would push the right one -
-            // visualisation, split, the filter value - off the edge of the dialog entirely.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text {
-                    text: "Split by dimension"
-                    color: Theme.textFaint
-                    font.pixelSize: 10
-                }
-                ComboBox {
-                    id: groupByField
-                    width: parent.width
-                    editable: true
-                    // The dimensions this metric has actually been seen with, which is the only
-                    // place they exist: EMO stores a label map per row and declares nothing.
-                    model: {
-                        const keys = [""]
-                        if (root.currentMetric) {
-                            for (const key of root.currentMetric.labelKeys) keys.push(key)
-                        }
-                        return keys
-                    }
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Unit"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: unitBox
-                    width: parent.width
-                    model: MetricFormat.units
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Filter dimension"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: filterKeyField
-                    width: parent.width
-                    editable: true
-                    model: {
-                        const keys = [""]
-                        if (root.currentMetric) {
-                            for (const key of root.currentMetric.labelKeys) keys.push(key)
-                        }
-                        return keys
-                    }
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: matchBox.currentIndex === 1 ? "matches (regex)" : "equals"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: filterValueField
-                    width: parent.width
-                    editable: true
-                    model: {
-                        if (!root.currentMetric || !filterKeyField.editText) return [""]
-                        const values = root.currentMetric.labelValues[filterKeyField.editText]
-                        return values ? [""].concat(values) : [""]
-                    }
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-
-                    // The whole value on hover: an ERN is longer than half a dialog, and the field
-                    // can only show one end of it at a time.
-                    ToolTip.visible: hovered && !popup.visible && editText.length > 0
-                    ToolTip.text: editText
-                    ToolTip.delay: 600
-
-                    // Values here are ERNs, which share a long prefix and differ only at the end -
-                    // cut to the width of this field every row read "ern:eqs:eu-central-1:00000…".
-                    // The list is as wide as the dialog instead, and what still does not fit is
-                    // cut from the middle, so both the service and the queue name stay readable.
-                    delegate: ItemDelegate {
-                        id: valueRow
-                        required property var modelData
-                        required property int index
-                        width: ListView.view ? ListView.view.width : implicitWidth
-                        highlighted: filterValueField.highlightedIndex === index
-                        hoverEnabled: true
-                        Material.theme: Material.Dark
-                        contentItem: Text {
-                            text: valueRow.modelData === "" ? "(any value)" : valueRow.modelData
-                            color: valueRow.modelData === "" ? Theme.textFaint : Theme.text
-                            font.pixelSize: 13
-                            elide: Text.ElideMiddle
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        ToolTip.visible: hovered && valueRow.modelData !== ""
-                                         && contentItem.truncated
-                        ToolTip.text: valueRow.modelData
-                        ToolTip.delay: 400
-                    }
-
-                    // Placed when it opens rather than bound, because where the field sits inside
-                    // the dialog is only known once both are laid out: left edge on the dialog's
-                    // content, as wide as both panes.
-                    Connections {
-                        target: filterValueField.popup
-                        function onAboutToShow() {
-                            const popup = filterValueField.popup
-                            popup.width = root.availableWidth
-                            popup.x = -filterValueField.mapToItem(root.contentItem, 0, 0).x
-                        }
-                    }
-                }
-            }
-
-            // Exact or by pattern. A pattern is for values that are renamed under the same thing -
-            // an internal queue gets a new ERN - and a plain word in it already means "contains".
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Filter match"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: matchBox
-                    width: parent.width
-                    model: ["equals", "matches (regex)"]
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            // The part of the split value a line is named by. Every value that reduces to the same
-            // name is one line, so a queue keeps its line when its ERN changes.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Split value pattern"; color: Theme.textFaint; font.pixelSize: 10 }
-                TextField {
-                    id: groupByPatternField
-                    width: parent.width
-                    placeholderText: "Regex, (group) names the line"
-                    enabled: groupByField.editText.length > 0
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: "The first capture group names the line, or the whole match if there is "
-                                  + "none. Values it does not match keep their full name. "
-                                  + "Set \"Rows on one point\" to sum or average for where two values meet."
-                }
-            }
-
-            // What to do when several rows land on the same point of the same line - two instances
-            // of one application, or a dimension the split did not name. "none" draws them joined
-            // and the panel says so; "average" is the one to reach for across instances.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Rows on one point"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: combineBox
-                    width: parent.width
-                    model: ["none", "average", "sum", "max", "min"]
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            // Kept beside it so the pair reads as one question and the Grid stays even.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: ""; color: Theme.textFaint; font.pixelSize: 10 }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    text: "Averaging only means \"across instances\" if the instances carry a "
-                          + "dimension that tells them apart."
-                    color: Theme.textFaint
-                    font.pixelSize: 10
-                }
-            }
-
-            // Size in grid units, with the most the wall will take beside each. Width really is
-            // bounded - a panel cannot cross the last column - while the height is advisory: the
-            // wall scrolls, so a taller panel is allowed and simply does not fit the window.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text {
-                    text: "Width · max " + root.gridColumns
-                    color: Theme.textFaint
-                    font.pixelSize: 10
-                }
-                SpinBox {
-                    id: widthBox
-                    width: parent.width
-                    from: root.minimumSpan
-                    to: root.gridColumns
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text {
-                    text: "Height · " + root.visibleRows + " fills the window"
-                    color: Theme.textFaint
-                    font.pixelSize: 10
-                }
-                SpinBox {
-                    id: heightBox
-                    width: parent.width
-                    from: root.minimumSpan
-                    // Not capped at what fits: a wall people scroll is allowed a tall panel, and a
-                    // spin box that refuses one would be inventing a rule the grid does not have.
-                    to: 99
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            // Moved down from beside Unit so that the filter and its value stay on one row: with
-            // the metric lifted out of the Grid the cells no longer pair the way they did.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                Text { text: "Decimals"; color: Theme.textFaint; font.pixelSize: 10 }
-                SpinBox {
-                    id: decimalsBox
-                    width: parent.width
-                    from: 0
-                    to: 4
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            // Last of the cells, and the only one that comes and goes: a Grid closes the gap left
-            // by an invisible child by shifting everything after it up, so anywhere earlier this
-            // would break the pairs above - the filter and its value most of all - every time the
-            // visualisation changed.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                visible: typeBox.currentText === "stat" || typeBox.currentText === "bar"
-                Text { text: "Value over range"; color: Theme.textFaint; font.pixelSize: 10 }
-                ComboBox {
-                    id: reduceBox
-                    width: parent.width
-                    // The stored words rather than prettier ones: they are what a dashboard file
-                    // carries and what BarChart already reads, and one vocabulary across the two
-                    // panel types is worth more than one nicer label. "total" is the sum of every
-                    // value in the window.
-                    model: ["latest", "max", "total"]
-                    Material.theme: Material.Dark
-                    Material.accent: Theme.accent
-                }
-            }
-
-            // A gauge's ceiling as a series rather than a number, for a ceiling that moves - a
-            // pool's module-max-instances against its module-instances. Read with the panel's own
-            // filter and split, so it is the same module's. Last, beside reduce, for the reason
-            // given there; the two are never shown together.
-            Column {
-                width: (parent.width - 14) / 2
-                spacing: 3
-                visible: typeBox.currentText === "gauge"
-                Text { text: "Maximum from metric (optional)"; color: Theme.textFaint; font.pixelSize: 10 }
                 Row {
                     width: parent.width
                     spacing: 8
 
-                    ComboBox {
-                        id: maximumMetricBox
-                        width: parent.width - maximumBrowseButton.width - 8
-                        editable: true
-                        // Empty first, which is how the setting is taken away again.
-                        model: [""].concat(root.catalogSnapshot.map(metric => metric.name))
+                    TextField {
+                        id: metricField
+                        width: parent.width - browseButton.width - 8
+                        // No placeholder, unlike the other fields: Material floats one up onto the
+                        // border as soon as there is text, and this field almost always has some -
+                        // which would print a second label directly under the one above.
                         Material.theme: Material.Dark
                         Material.accent: Theme.accent
-                        ToolTip.visible: hovered
-                        ToolTip.text: "The gauge's maximum is this metric's latest value, under the same filter - "
-                                      + "e.g. module-max-instances for module-instances. Empty for a fixed scale."
+                        // Typed as well as picked, deliberately - see the note at the top of the file.
+                        // The picker is the comfortable way in, not the only one.
+                        ToolTip.visible: hovered && metricField.text.length > 0
+                        ToolTip.text: metricField.text
                         ToolTip.delay: 600
                     }
 
-                    // The same picker the panel's own metric is chosen with: a flat list of every
-                    // name is no way to find the one beside the metric already picked.
                     Button {
-                        id: maximumBrowseButton
+                        id: browseButton
                         text: "Browse…"
                         anchors.verticalCenter: parent.verticalCenter
                         Material.theme: Material.Dark
                         Material.accent: Theme.accent
                         onClicked: {
-                            metricPicker.forMaximum = true
-                            metricPicker.openFor(maximumMetricBox.editText || metricField.text, root.catalog)
+                            metricPicker.forMaximum = false
+                            metricPicker.openFor(metricField.text, root.catalog)
                         }
                     }
                 }
             }
-        }
 
-        // Across the whole dialog for the same reason the metric is: it is prose, and prose in half
-        // a dialog is two words a line. What goes here is what the panel cannot say for itself -
-        // where the number comes from, what counts as normal, what to do when it is not.
-        Column {
-            width: parent.width
-            spacing: 3
-
-            Text { text: "Description"; color: Theme.textFaint; font.pixelSize: 10 }
-
-            // A TextArea rather than a TextField: a sentence or three, and a field that scrolls
-            // sideways to show the end of one line hides the rest of what somebody wrote.
-            Rectangle {
-                width: parent.width
-                height: 64
-                radius: 6
-                color: Theme.background
-                border.color: descriptionField.activeFocus ? Theme.accent : Theme.border
-                border.width: 1
-
-                ScrollView {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    clip: true
-
-                    TextArea {
-                        id: descriptionField
-                        placeholderText: "What this panel shows, and what to make of it"
-                        color: Theme.text
-                        font.pixelSize: 12
-                        wrapMode: TextEdit.Wrap
-                        selectByMouse: true
+                Column {
+                    width: parent.width
+                    spacing: 3
+                    Text { text: "Title"; color: Theme.textFaint; font.pixelSize: 10 }
+                    TextField {
+                        id: titleField
+                        width: parent.width
+                        placeholderText: "Shown in the panel header"
                         Material.theme: Material.Dark
                         Material.accent: Theme.accent
-                        // Its own frame is drawn above; Material would otherwise put a second
-                        // underline inside this one.
-                        background: null
+                    }
+                }
+
+            Grid {
+                width: parent.width
+                columns: 2
+                columnSpacing: 14
+                rowSpacing: 10
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Filter dimension"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: filterKeyField
+                        width: parent.width
+                        editable: true
+                        model: {
+                            const keys = [""]
+                            if (root.currentMetric) {
+                                for (const key of root.currentMetric.labelKeys) keys.push(key)
+                            }
+                            return keys
+                        }
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: matchBox.currentIndex === 1 ? "matches (regex)" : "equals"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: filterValueField
+                        width: parent.width
+                        editable: true
+                        model: {
+                            if (!root.currentMetric || !filterKeyField.editText) return [""]
+                            const values = root.currentMetric.labelValues[filterKeyField.editText]
+                            return values ? [""].concat(values) : [""]
+                        }
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+
+                        // The whole value on hover: an ERN is longer than half a dialog, and the field
+                        // can only show one end of it at a time.
+                        ToolTip.visible: hovered && !popup.visible && editText.length > 0
+                        ToolTip.text: editText
+                        ToolTip.delay: 600
+
+                        // Values here are ERNs, which share a long prefix and differ only at the end -
+                        // cut to the width of this field every row read "ern:eqs:eu-central-1:00000…".
+                        // The list is as wide as the dialog instead, and what still does not fit is
+                        // cut from the middle, so both the service and the queue name stay readable.
+                        delegate: ItemDelegate {
+                            id: valueRow
+                            required property var modelData
+                            required property int index
+                            width: ListView.view ? ListView.view.width : implicitWidth
+                            highlighted: filterValueField.highlightedIndex === index
+                            hoverEnabled: true
+                            Material.theme: Material.Dark
+                            contentItem: Text {
+                                text: valueRow.modelData === "" ? "(any value)" : valueRow.modelData
+                                color: valueRow.modelData === "" ? Theme.textFaint : Theme.text
+                                font.pixelSize: 13
+                                elide: Text.ElideMiddle
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            ToolTip.visible: hovered && valueRow.modelData !== ""
+                                             && contentItem.truncated
+                            ToolTip.text: valueRow.modelData
+                            ToolTip.delay: 400
+                        }
+
+                        // Placed when it opens rather than bound, because where the field sits inside
+                        // the dialog is only known once both are laid out: left edge on the dialog's
+                        // content, as wide as both panes.
+                        Connections {
+                            target: filterValueField.popup
+                            function onAboutToShow() {
+                                const popup = filterValueField.popup
+                                popup.width = root.availableWidth
+                                popup.x = -filterValueField.mapToItem(root.contentItem, 0, 0).x
+                            }
+                        }
+                    }
+                }
+
+                // Exact or by pattern. A pattern is for values that are renamed under the same thing -
+                // an internal queue gets a new ERN - and a plain word in it already means "contains".
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Filter match"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: matchBox
+                        width: parent.width
+                        model: ["equals", "matches (regex)"]
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                // What to do when several rows land on the same point of the same line - two instances
+                // of one application, or a dimension the split did not name. "none" draws them joined
+                // and the panel says so; "average" is the one to reach for across instances.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Rows on one point"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: combineBox
+                        width: parent.width
+                        model: ["none", "average", "sum", "max", "min"]
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: "Averaging only means \"across instances\" if the instances carry a "
+                                      + "dimension that tells them apart."
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text {
+                        text: "Split by dimension"
+                        color: Theme.textFaint
+                        font.pixelSize: 10
+                    }
+                    ComboBox {
+                        id: groupByField
+                        width: parent.width
+                        editable: true
+                        // The dimensions this metric has actually been seen with, which is the only
+                        // place they exist: EMO stores a label map per row and declares nothing.
+                        model: {
+                            const keys = [""]
+                            if (root.currentMetric) {
+                                for (const key of root.currentMetric.labelKeys) keys.push(key)
+                            }
+                            return keys
+                        }
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                // The part of the split value a line is named by. Every value that reduces to the same
+                // name is one line, so a queue keeps its line when its ERN changes.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Split value pattern"; color: Theme.textFaint; font.pixelSize: 10 }
+                    TextField {
+                        id: groupByPatternField
+                        width: parent.width
+                        placeholderText: "Regex, (group) names the line"
+                        enabled: groupByField.editText.length > 0
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: "The first capture group names the line, or the whole match if there is "
+                                      + "none. Values it does not match keep their full name. "
+                                      + "Set \"Rows on one point\" to sum or average for where two values meet."
+                    }
+                }
+
+                // Shown for the two types that reduce a range to one figure; never beside the gauge's
+                // maximum below, so the two share the last row and the pairs above do not move.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    visible: typeBox.currentText === "stat" || typeBox.currentText === "bar"
+                    Text { text: "Value over range"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: reduceBox
+                        width: parent.width
+                        // The stored words rather than prettier ones: they are what a dashboard file
+                        // carries and what BarChart already reads, and one vocabulary across the two
+                        // panel types is worth more than one nicer label. "total" is the sum of every
+                        // value in the window.
+                        model: ["latest", "max", "total"]
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                // A gauge's ceiling as a series rather than a number, for a ceiling that moves - a
+                // pool's module-max-instances against its module-instances. Read with the panel's own
+                // filter and split, so it is the same module's.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    visible: typeBox.currentText === "gauge"
+                    Text { text: "Maximum from metric (optional)"; color: Theme.textFaint; font.pixelSize: 10 }
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        ComboBox {
+                            id: maximumMetricBox
+                            width: parent.width - maximumBrowseButton.width - 8
+                            editable: true
+                            // Empty first, which is how the setting is taken away again.
+                            model: [""].concat(root.catalogSnapshot.map(metric => metric.name))
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            ToolTip.visible: hovered
+                            ToolTip.text: "The gauge's maximum is this metric's latest value, under the same filter - "
+                                          + "e.g. module-max-instances for module-instances. Empty for a fixed scale."
+                            ToolTip.delay: 600
+                        }
+
+                        // The same picker the panel's own metric is chosen with: a flat list of every
+                        // name is no way to find the one beside the metric already picked.
+                        Button {
+                            id: maximumBrowseButton
+                            text: "Browse…"
+                            anchors.verticalCenter: parent.verticalCenter
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            onClicked: {
+                                metricPicker.forMaximum = true
+                                metricPicker.openFor(maximumMetricBox.editText || metricField.text, root.catalog)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Across the whole dialog for the same reason the metric is: it is prose, and prose in half
+            // a dialog is two words a line. What goes here is what the panel cannot say for itself -
+            // where the number comes from, what counts as normal, what to do when it is not.
+            Column {
+                width: parent.width
+                spacing: 3
+
+                Text { text: "Description"; color: Theme.textFaint; font.pixelSize: 10 }
+
+                // A TextArea rather than a TextField: a sentence or three, and a field that scrolls
+                // sideways to show the end of one line hides the rest of what somebody wrote.
+                Rectangle {
+                    width: parent.width
+                    height: 64
+                    radius: 6
+                    color: Theme.background
+                    border.color: descriptionField.activeFocus ? Theme.accent : Theme.border
+                    border.width: 1
+
+                    ScrollView {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        clip: true
+
+                        TextArea {
+                            id: descriptionField
+                            placeholderText: "What this panel shows, and what to make of it"
+                            color: Theme.text
+                            font.pixelSize: 12
+                            wrapMode: TextEdit.Wrap
+                            selectByMouse: true
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            // Its own frame is drawn above; Material would otherwise put a second
+                            // underline inside this one.
+                            background: null
+                        }
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    color: Theme.textFaint
+                    font.pixelSize: 10
+                    text: "Shown on the panel behind an ⓘ in its header - hover it to read, click to keep it open. "
+                          + "Panels with nothing to say carry no mark."
+                }
+            }
+
+            // Why the two dimension pickers are empty, when they are. Without this the answer looks
+            // like a broken dialog rather than what it is: EMO stores a label map per row and declares
+            // nothing, so a dimension exists here only once something has pushed the metric carrying
+            // it - and a metric that stopped being written before its application started tagging has
+            // none at all.
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: Theme.warn
+                font.pixelSize: 10
+                visible: metricField.text.length > 0
+                         && (!root.currentMetric || root.currentMetric.labelKeys.length === 0)
+                text: root.currentMetric
+                      ? "No dimensions have been recorded for this metric, so there is nothing to split "
+                        + "or filter by. One appears here as soon as the metric is pushed carrying it."
+                      : "This metric is not in the catalog, so its dimensions are unknown. A name can "
+                        + "still be typed into either field above."
+            }
+
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: Theme.textFaint
+                font.pixelSize: 10
+                text: "A filter narrows to one dimension value, or to every value a pattern matches; splitting "
+                      + "draws a line per value of a dimension. Leave both empty to chart everything stored "
+                      + "under the metric as one series."
+            }
+        }
+
+        Column {
+            id: positionTab
+            width: parent.width
+            spacing: 14
+            visible: tabBar.currentIndex === 1
+
+            // ── Size and position, in grid units. ──────────────────────────────────────
+            Grid {
+                width: parent.width
+                columns: 2
+                columnSpacing: 14
+                rowSpacing: 10
+
+                // Size in grid units, with the most the wall will take beside each. Width really is
+                // bounded - a panel cannot cross the last column - while the height is advisory: the
+                // wall scrolls, so a taller panel is allowed and simply does not fit the window.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text {
+                        text: "Width · max " + root.gridColumns
+                        color: Theme.textFaint
+                        font.pixelSize: 10
+                    }
+                    SpinBox {
+                        id: widthBox
+                        width: parent.width
+                        from: root.minimumSpan
+                        to: root.gridColumns
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text {
+                        text: "Height · " + root.visibleRows + " fills the window"
+                        color: Theme.textFaint
+                        font.pixelSize: 10
+                    }
+                    SpinBox {
+                        id: heightBox
+                        width: parent.width
+                        from: root.minimumSpan
+                        // Not capped at what fits: a wall people scroll is allowed a tall panel, and a
+                        // spin box that refuses one would be inventing a rule the grid does not have.
+                        to: 99
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Column · 0 is the left edge, max " + Math.max(0, root.gridColumns - widthBox.value); color: Theme.textFaint; font.pixelSize: 10 }
+                    SpinBox {
+                        id: columnBox
+                        width: parent.width
+                        from: 0
+                        // Never so far right that the panel would cross the last column.
+                        to: Math.max(0, root.gridColumns - widthBox.value)
+                        enabled: !root.isNew
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Row · 0 is the top"; color: Theme.textFaint; font.pixelSize: 10 }
+                    SpinBox {
+                        id: rowBox
+                        width: parent.width
+                        from: 0
+                        // The wall scrolls, so there is no last row to stop at.
+                        to: 999
+                        enabled: !root.isNew
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
                     }
                 }
             }
@@ -820,38 +897,149 @@ Dialog {
                 wrapMode: Text.WordWrap
                 color: Theme.textFaint
                 font.pixelSize: 10
-                text: "Shown on the panel behind an ⓘ in its header - hover it to read, click to keep it open. "
-                      + "Panels with nothing to say carry no mark."
+                text: root.isNew
+                  ? "A new panel goes into the first free space big enough for it; move it here or on the wall once it is added."
+                  : "A size or position that would overlap another panel is refused on save - the panel then keeps the place and "
+                    + "size it had, and says so. Everything else is saved either way."
             }
         }
 
-        // Why the two dimension pickers are empty, when they are. Without this the answer looks
-        // like a broken dialog rather than what it is: EMO stores a label map per row and declares
-        // nothing, so a dimension exists here only once something has pushed the metric carrying
-        // it - and a metric that stopped being written before its application started tagging has
-        // none at all.
-        Text {
+        Column {
+            id: graphicsTab
             width: parent.width
-            wrapMode: Text.WordWrap
-            color: Theme.warn
-            font.pixelSize: 10
-            visible: metricField.text.length > 0
-                     && (!root.currentMetric || root.currentMetric.labelKeys.length === 0)
-            text: root.currentMetric
-                  ? "No dimensions have been recorded for this metric, so there is nothing to split "
-                    + "or filter by. One appears here as soon as the metric is pushed carrying it."
-                  : "This metric is not in the catalog, so its dimensions are unknown. A name can "
-                    + "still be typed into either field above."
-        }
+            spacing: 14
+            visible: tabBar.currentIndex === 2
 
-        Text {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            color: Theme.textFaint
-            font.pixelSize: 10
-            text: "A filter narrows to one dimension value, or to every value a pattern matches; splitting "
-                  + "draws a line per value of a dimension. Leave both empty to chart everything stored "
-                  + "under the metric as one series."
+            // ── Graphics: how it is drawn. ──────────────────────────────────────────────
+            Grid {
+                width: parent.width
+                columns: 2
+                columnSpacing: 14
+                rowSpacing: 10
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Visualisation"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: typeBox
+                        width: parent.width
+                        model: ["line", "bar", "stat", "gauge", "status"]
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Unit"; color: Theme.textFaint; font.pixelSize: 10 }
+                    ComboBox {
+                        id: unitBox
+                        width: parent.width
+                        model: MetricFormat.units
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    Text { text: "Decimals"; color: Theme.textFaint; font.pixelSize: 10 }
+                    SpinBox {
+                        id: decimalsBox
+                        width: parent.width
+                        from: 0
+                        to: 4
+                        Material.theme: Material.Dark
+                        Material.accent: Theme.accent
+                    }
+                }
+            }
+
+            Column {
+                width: parent.width
+                spacing: 10
+                visible: typeBox.currentText === "line"
+
+                Text { text: "Line chart"; color: Theme.text; font.pixelSize: 12; font.bold: true }
+
+                Grid {
+                    width: parent.width
+                    columns: 2
+                    columnSpacing: 14
+                    rowSpacing: 10
+
+                    Column {
+                        width: (parent.width - 14) / 2
+                        spacing: 3
+                        Text { text: "Line width"; color: Theme.textFaint; font.pixelSize: 10 }
+                        SpinBox {
+                            id: lineWidthBox
+                            width: parent.width
+                            from: 1
+                            to: 8
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                        }
+                    }
+
+                    Column {
+                        width: (parent.width - 14) / 2
+                        spacing: 3
+                        Text { text: "Points"; color: Theme.textFaint; font.pixelSize: 10 }
+                        ComboBox {
+                            id: pointsBox
+                            width: parent.width
+                            // The stored words, as with reduce: "last" is the newest value of each series,
+                            // which is what a line chart always marked.
+                            model: ["none", "last", "all"]
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                        }
+                    }
+
+                    Column {
+                        width: (parent.width - 14) / 2
+                        spacing: 3
+                        Text { text: "Point size"; color: Theme.textFaint; font.pixelSize: 10 }
+                        SpinBox {
+                            id: pointSizeBox
+                            width: parent.width
+                            from: 1
+                            to: 10
+                            enabled: pointsBox.currentText !== "none"
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                        }
+                    }
+
+                    Column {
+                        width: (parent.width - 14) / 2
+                        spacing: 3
+                        Text { text: "Area fill"; color: Theme.textFaint; font.pixelSize: 10 }
+                        ComboBox {
+                            id: fillBox
+                            width: parent.width
+                            // "auto" fills under a lone line and leaves several unfilled, as before.
+                            model: ["auto", "always", "never"]
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                        }
+                    }
+                }
+            }
+
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: Theme.textFaint
+                font.pixelSize: 10
+                visible: typeBox.currentText !== "line"
+                text: "Drawing options for a " + typeBox.currentText + " panel are its unit and decimals above; the line options "
+                  + "appear when the visualisation is a line."
+            }
         }
         }
     }
