@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.20](https://github.com/jensvogt/euclid-amo/compare/1.0.19...v1.0.20) (2026-12-19)
+
+
+### Bug Fixes
+
+* module panel, gauge with max value ([76c0b6b](https://github.com/jensvogt/euclid-amo/commit/76c0b6b7445b1dbff15e9ec62547131d15a79cf4))
+* module panel, gauge with max value ([84a8806](https://github.com/jensvogt/euclid-amo/commit/84a88061f6e41549b7e214d3a75e97eed52e918b))
+
 ## [1.0.19](https://github.com/jensvogt/euclid-amo/compare/1.0.18...v1.0.19) (2026-12-18)
 
 
