@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/jensvogt/euclid-amo/compare/1.1.0...v1.2.0) (2026-12-19)
+
+
+### Features
+
+* server-dashboard option ([53d5b80](https://github.com/jensvogt/euclid-amo/commit/53d5b808177b231803c515c21235d9d24e9529c4))
+
 ## [1.1.0](https://github.com/jensvogt/euclid-amo/compare/1.0.20...v1.1.0) (2026-12-19)
 
 
