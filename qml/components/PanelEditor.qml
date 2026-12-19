@@ -79,6 +79,44 @@ Dialog {
     // invalid override rather than an addition.
     signal panelSaved(var panel)
 
+    // ── Keyboard: Return saves, Escape cancels ───────────────────────────────────────────
+    //
+    // Shortcuts on the dialog rather than key handlers on its fields: an event a field takes for
+    // itself never reaches a handler above it, and which ones do that - an editable ComboBox, a
+    // SpinBox being typed into - is not something to depend on across a form this long.
+    //
+    // Both stand down while one of the dialog's own lists or the metric picker is open, so that
+    // Escape closes the list and Return picks from it, as they would anywhere else.
+    readonly property bool childPopupOpen: metricPicker.visible
+            || [typeBox, unitBox, groupByField, filterKeyField, filterValueField, matchBox, combineBox,
+                reduceBox, maximumMetricBox, pointsBox, fillBox].some(box => box.popup.visible)
+
+    // The one way the form is saved, by the button and by the keyboard alike. Guarded on `opened`
+    // so a second Return during the closing transition cannot save the panel twice.
+    function save() {
+        if (!root.opened || !saveButton.enabled) return
+        root.panelSaved(root.formPanel())
+        root.close()
+    }
+
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        // Not in the description, where Return is a new line - Ctrl+Return saves from there.
+        enabled: root.opened && !root.childPopupOpen && !descriptionField.activeFocus
+        onActivated: root.save()
+    }
+    Shortcut {
+        sequences: ["Ctrl+Return", "Ctrl+Enter"]
+        enabled: root.opened && !root.childPopupOpen
+        onActivated: root.save()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.opened && !root.childPopupOpen
+        // Nothing is written: the form is read only when saving, and the next open refills it.
+        onActivated: root.close()
+    }
+
     // Asked of Main, which owns the time range and the fetch, under a request id of the editor's
     // own; the answer comes back through previewData. The id changes with every request so that a
     // slow answer to an earlier form cannot land on top of the one for the current form.
@@ -1208,11 +1246,7 @@ Dialog {
             enabled: metricField.text.length > 0
             Material.theme: Material.Dark
             Material.accent: Theme.accent
-            onClicked: {
-                const edited = root.formPanel()
-                root.panelSaved(edited)
-                root.close()
-            }
+            onClicked: root.save()
         }
     }
     }

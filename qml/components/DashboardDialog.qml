@@ -36,6 +36,28 @@ Dialog {
                                       && root.existingNames.indexOf(root.typedName) >= 0
     readonly property bool nameUsable: root.typedName.length > 0 && !root.nameTaken
 
+    // Saved by the button, by Return in the name field, and by Return anywhere else in the dialog -
+    // all through here, and guarded on `opened`, since the name field's Return can reach the
+    // dialog's shortcut as well and a dashboard must not be renamed twice.
+    function save() {
+        if (!root.opened || !root.nameUsable) return
+        root.dashboardSaved(root.typedName, root.labels(root.ranges)[rangeBox.currentIndex])
+        root.close()
+    }
+
+    // Return saves and Escape closes without saving; both leave an open range list to handle the
+    // key itself.
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: root.opened && !rangeBox.popup.visible
+        onActivated: root.save()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.opened && !rangeBox.popup.visible
+        onActivated: root.close()
+    }
+
     function openFor(dashboard) {
         nameField.text = dashboard.name || ""
         rangeBox.currentIndex = Math.max(0, root.labels(root.ranges).indexOf(dashboard.range || "1h"))
@@ -86,7 +108,7 @@ Dialog {
                 width: parent.width
                 Material.theme: Material.Dark
                 Material.accent: root.nameUsable ? Theme.accent : Theme.bad
-                onAccepted: if (root.nameUsable) saveButton.clicked()
+                onAccepted: root.save()
             }
             Text {
                 width: parent.width
@@ -177,11 +199,7 @@ Dialog {
                     anchors.verticalCenter: parent.verticalCenter
                     Material.theme: Material.Dark
                     Material.accent: Theme.accent
-                    onClicked: {
-                        root.dashboardSaved(root.typedName,
-                                            root.labels(root.ranges)[rangeBox.currentIndex])
-                        root.close()
-                    }
+                    onClicked: root.save()
                 }
             }
         }

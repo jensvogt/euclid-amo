@@ -220,7 +220,9 @@ ApplicationWindow {
     // machine they were opened on now has them the same way every other dashboard is had. Without
     // that, the next edit would persist() them anyway - and a half-adopted dashboard, on screen but
     // not in the list the top bar offers, is a confusing thing to leave somebody with.
-    function adoptDashboards(configuration, dashboards) {
+    //
+    // `preferred` names the one to show, when the caller cares which - --dashboard on start.
+    function adoptDashboards(configuration, dashboards, preferred) {
         const written = []
         for (const dashboard of dashboards) {
             if (!dashboardStore.save(dashboard.name, dashboard)) {
@@ -232,8 +234,13 @@ ApplicationWindow {
         if (written.length === 0) return
 
         // Onto the first of them, which for a configuration saved from this application is the one
-        // whose owner was looking at it when they saved.
-        window.dashboard = Object.assign({}, dashboards[0])
+        // whose owner was looking at it when they saved - unless one was asked for by name.
+        let shown = dashboards[0]
+        if (preferred) {
+            const match = dashboards.find(dashboard => dashboard.name === preferred)
+            if (match) shown = match
+        }
+        window.dashboard = Object.assign({}, shown)
         window.panelData = ({})
         window.refresh()
 
@@ -524,7 +531,9 @@ ApplicationWindow {
     // Shutting the main window takes the detached walls with it. Without this the application
     // keeps running behind an invisible main window - still signed in, still fetching on the
     // timer - because Qt only quits when the last window has gone.
-    onClosing: window.detachedDashboards = []
+    //
+    // Emptied rather than replaced: it is an alias to the ListModel now, which cannot be assigned.
+    onClosing: detachedModel.clear()
 
     Component.onCompleted: {
         // The geometry above is where to open, not a rule to keep enforcing. Assigning each of the
@@ -542,9 +551,30 @@ ApplicationWindow {
             loginDialog.open()
     }
 
+    // Set while --server-dashboard is being fetched, so that its answer is adopted straight away
+    // instead of being shown in the load dialog the way an answer asked for by hand is.
+    property string startupConfiguration: ""
+
     onLoggedInChanged: {
         if (!window.loggedIn) return
 
+        // A configuration from the server is asked for and the wall waits for it, rather than
+        // opening a local dashboard first and swapping it a moment later. Only if that fails does
+        // start-up fall back to what is on disk - see onDashboardLoadFailed.
+        if (cliServerDashboard.length > 0) {
+            window.startupConfiguration = cliServerDashboard
+            emoClient.loadDashboard(cliServerDashboard)
+        } else {
+            window.openStartDashboard()
+        }
+
+        emoClient.fetchCatalog(2000)
+        window.refresh()
+    }
+
+    // The dashboard a session starts on from this machine's own: --dashboard if it names one,
+    // otherwise the first, otherwise the starter wall.
+    function openStartDashboard() {
         const known = dashboardStore.names
 
         // A name that matches nothing is said out loud rather than ignored. --dashboard exists so
@@ -571,9 +601,26 @@ ApplicationWindow {
             window.dashboard = dashboardStore.starterDashboard()
             window.persist()
         }
+    }
 
-        emoClient.fetchCatalog(2000)
-        window.refresh()
+    // --server-dashboard's answer: every dashboard in the configuration is adopted, as "Load from
+    // server" would with all of them ticked, and --dashboard picks the one shown. A name the
+    // configuration does not hold is said, as it is for a local --dashboard.
+    function adoptStartupConfiguration(name, document) {
+        window.startupConfiguration = ""
+        const dashboards = window.dashboardsIn(name, document)
+        if (dashboards.length === 0) {
+            window.showNotice("\"" + name + "\" on the server holds no dashboards - opening this machine's instead.")
+            window.openStartDashboard()
+            window.refresh()
+            return
+        }
+        const names = dashboards.map(dashboard => dashboard.name)
+        window.adoptDashboards(name, dashboards, cliDashboard)
+        if (cliDashboard.length > 0 && names.indexOf(cliDashboard) < 0) {
+            window.showNotice("\"" + name + "\" has no dashboard called \"" + cliDashboard + "\" - showing "
+                              + names[0] + ". It has: " + names.join(", ") + ".")
+        }
     }
 
     Connections {
@@ -649,10 +696,24 @@ ApplicationWindow {
         // back to the dialog to be shown rather than onto the screen. Nothing is adopted until the
         // dashboards inside it have been chosen.
         function onDashboardLoaded(name, document) {
+            if (name === window.startupConfiguration) {
+                window.adoptStartupConfiguration(name, document)
+                return
+            }
             serverDashboardDialog.showContents(name, window.dashboardsIn(name, document))
         }
 
         function onDashboardLoadFailed(name, message) {
+            // A wall started with --server-dashboard still shows something: this machine's own
+            // dashboards, with the reason the server's could not be had.
+            if (name === window.startupConfiguration) {
+                window.startupConfiguration = ""
+                window.showNotice("Could not load \"" + name + "\" from the server: " + message
+                                  + " - opening this machine's dashboards instead.")
+                window.openStartDashboard()
+                window.refresh()
+                return
+            }
             serverDashboardDialog.showContentsError(name, message)
         }
 
