@@ -48,6 +48,11 @@ Item {
             // reads as five empty hours and one drawn, not as an hour.
             windowFrom: root.panelData.windowFrom || ""
             windowTo: root.panelData.windowTo || ""
+            // The Graphics tab's settings, each falling back to what was drawn before they existed.
+            lineWidth: root.panel.lineWidth > 0 ? root.panel.lineWidth : 2
+            pointMode: root.panel.points || "last"
+            pointSize: root.panel.pointSize > 0 ? root.panel.pointSize : 3
+            fillMode: root.panel.fill || "auto"
         }
     }
     
