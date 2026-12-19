@@ -1,5 +1,10 @@
 # euclid-amo — Application Monitoring
 
+![Release](https://img.shields.io/github/v/release/jensvogt/euclid-amo)
+![Downloads](https://img.shields.io/github/downloads/jensvogt/euclid-amo/total)
+![Language](https://img.shields.io/github/languages/top/jensvogt/euclid-amo)
+![CI](https://img.shields.io/github/actions/workflow/status/jensvogt/euclid-amo/build-release.yml)
+
 A Qt 6 / QML dashboard wall over euclid's monitoring module (EMO): panels on a grid, placed and
 resized on demand, each one a query against a metric.
 
