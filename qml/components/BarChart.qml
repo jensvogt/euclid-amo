@@ -38,7 +38,11 @@ Item {
         return out
     }
 
+    // What a full bar stands for, or NaN to scale to the largest bar - see the panel's "Scale max".
+    property real scaleMax: NaN
+
     readonly property real peak: {
+        if (!isNaN(root.scaleMax) && root.scaleMax > 0) return root.scaleMax
         let maximum = 0
         for (const bar of root.bars) maximum = Math.max(maximum, Math.abs(bar.value))
         return maximum
@@ -92,7 +96,10 @@ Item {
                     color: Theme.grid
 
                     Rectangle {
-                        width: root.peak > 0 ? Math.max(2, track.width * Math.abs(barRow.modelData.value) / root.peak) : 0
+                        // Capped at the track: with a fixed scale a value can be past full.
+                        width: root.peak > 0
+                               ? Math.min(track.width, Math.max(2, track.width * Math.abs(barRow.modelData.value) / root.peak))
+                               : 0
                         height: parent.height
                         radius: 4
                         color: barRow.modelData.color
