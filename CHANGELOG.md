@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/jensvogt/euclid-amo/compare/1.2.0...v1.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* min/max values for line charts ([2b1e408](https://github.com/jensvogt/euclid-amo/commit/2b1e4085ca09207af5cbbf25b6970db6f1e5e75b))
+
 ## [1.2.0](https://github.com/jensvogt/euclid-amo/compare/1.1.0...v1.2.0) (2026-12-19)
 
 
