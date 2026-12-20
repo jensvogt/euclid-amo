@@ -53,6 +53,8 @@ Item {
             pointMode: root.panel.points || "last"
             pointSize: root.panel.pointSize > 0 ? root.panel.pointSize : 3
             fillMode: root.panel.fill || "auto"
+            yMax: typeof root.panel.yMax === "number" ? root.panel.yMax : NaN
+            yMin: typeof root.panel.yMin === "number" ? root.panel.yMin : NaN
         }
     }
     
@@ -63,6 +65,7 @@ Item {
             unit: root.panel.unit || ""
             decimals: root.panel.decimals || 0
             reduce: root.panel.reduce || "latest"
+            scaleMax: typeof root.panel.yMax === "number" ? root.panel.yMax : NaN
         }
     }
     

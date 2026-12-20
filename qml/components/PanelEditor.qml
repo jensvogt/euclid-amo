@@ -89,7 +89,20 @@ Dialog {
     // Escape closes the list and Return picks from it, as they would anywhere else.
     readonly property bool childPopupOpen: metricPicker.visible
             || [typeBox, unitBox, groupByField, filterKeyField, filterValueField, matchBox, combineBox,
-                reduceBox, maximumMetricBox, pointsBox, fillBox].some(box => box.popup.visible)
+                reduceBox, maximumMetricBox, pointsBox, fillBox, yMaxModeBox, yMinModeBox].some(box => box.popup.visible)
+
+    // A fixed axis maximum that can be used: a number, and above nothing that would leave the axis
+    // upside down. "Fixed" with nothing usable typed saves as Auto, and the label turns red to say so.
+    readonly property bool yMaxValid: yMaxField.text.length > 0 && yMaxField.acceptableInput
+                                      && isFinite(Number(yMaxField.text))
+    readonly property bool yMinValid: yMinField.text.length > 0 && yMinField.acceptableInput
+                                      && isFinite(Number(yMinField.text))
+    // Both ends fixed, the wrong way round: an axis with nowhere to draw. Refused at Save rather
+    // than quietly saved as Auto, since neither number alone is the mistake.
+    readonly property bool yRangeInverted: typeBox.currentText === "line"
+                                           && yMinModeBox.currentIndex === 1 && root.yMinValid
+                                           && yMaxModeBox.currentIndex === 1 && root.yMaxValid
+                                           && Number(yMinField.text) >= Number(yMaxField.text)
 
     // The one way the form is saved, by the button and by the keyboard alike. Guarded on `opened`
     // so a second Return during the closing transition cannot save the panel twice.
@@ -169,6 +182,12 @@ Dialog {
         edited.points = pointsBox.currentText
         edited.pointSize = pointSizeBox.value
         edited.fill = fillBox.currentText
+        // Present only when fixed: a panel without it is one on the automatic scale, the same as
+        // every panel saved before there was a choice.
+        if (yMaxModeBox.currentIndex === 1 && root.yMaxValid) edited.yMax = Number(yMaxField.text)
+        else delete edited.yMax
+        if (yMinModeBox.currentIndex === 1 && root.yMinValid) edited.yMin = Number(yMinField.text)
+        else delete edited.yMin
         // Built from what the panel already had rather than from the form alone: this
         // dialog edits one dimension, and a dashboard hand-written to filter on two
         // should not lose the second one by being opened here. The row's own dimension
@@ -259,6 +278,12 @@ Dialog {
         pointsBox.currentIndex = Math.max(0, pointsBox.model.indexOf(root.panel.points || "last"))
         pointSizeBox.value = root.panel.pointSize > 0 ? root.panel.pointSize : 3
         fillBox.currentIndex = Math.max(0, fillBox.model.indexOf(root.panel.fill || "auto"))
+        const fixedTop = typeof root.panel.yMax === "number" && isFinite(root.panel.yMax)
+        yMaxModeBox.currentIndex = fixedTop ? 1 : 0
+        yMaxField.text = fixedTop ? String(root.panel.yMax) : ""
+        const fixedBottom = typeof root.panel.yMin === "number" && isFinite(root.panel.yMin)
+        yMinModeBox.currentIndex = fixedBottom ? 1 : 0
+        yMinField.text = fixedBottom ? String(root.panel.yMin) : ""
         // Every panel opens on what it reads, the tab most edits are for.
         tabBar.currentIndex = 0
         groupByField.editText = root.panel.groupBy || ""
@@ -453,7 +478,7 @@ Dialog {
         background: null
 
         TabButton { text: "Values" }
-        TabButton { text: "Size & position" }
+        TabButton { text: "Size/Position" }
         TabButton { text: "Graphics" }
     }
 
@@ -994,6 +1019,94 @@ Dialog {
                         Material.accent: Theme.accent
                     }
                 }
+
+                // The bottom of the value axis, the same way - a line chart only: a bar always grows
+                // from zero. Before the maximum, so that on a bar panel, where this is hidden,
+                // Decimals and Scale max still share a row.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    visible: typeBox.currentText === "line"
+                    Text {
+                        text: "Y-axis min"
+                        color: yMinModeBox.currentIndex === 1 && (!root.yMinValid || root.yRangeInverted)
+                               ? Theme.bad : Theme.textFaint
+                        font.pixelSize: 10
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        ComboBox {
+                            id: yMinModeBox
+                            width: (parent.width - 8) * 0.45
+                            model: ["Auto", "Fixed"]
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            onActivated: if (currentIndex === 1) yMinField.forceActiveFocus()
+                        }
+
+                        TextField {
+                            id: yMinField
+                            width: (parent.width - 8) * 0.55
+                            enabled: yMinModeBox.currentIndex === 1
+                            placeholderText: enabled ? "e.g. 0" : "from data"
+                            validator: DoubleValidator { locale: "C"; notation: DoubleValidator.StandardNotation }
+                            inputMethodHints: Qt.ImhFormattedNumbersOnly
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            ToolTip.text: "In the metric's own units, before the unit formats it - a ratio's 100% is 1, "
+                                          + "bytes are bytes. Values below it run off the bottom of the chart."
+                        }
+                    }
+                }
+
+                // The top of the value axis: worked out from the data, as it always was, or held
+                // at a number - so a panel that is mostly quiet is not redrawn at a new scale by
+                // every spike, and two panels side by side can be read against one another.
+                Column {
+                    width: (parent.width - 14) / 2
+                    spacing: 3
+                    visible: typeBox.currentText === "line" || typeBox.currentText === "bar"
+                    Text {
+                        text: typeBox.currentText === "bar" ? "Scale max" : "Y-axis max"
+                        color: yMaxModeBox.currentIndex === 1 && (!root.yMaxValid || root.yRangeInverted)
+                               ? Theme.bad : Theme.textFaint
+                        font.pixelSize: 10
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        ComboBox {
+                            id: yMaxModeBox
+                            width: (parent.width - 8) * 0.45
+                            model: ["Auto", "Fixed"]
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            onActivated: if (currentIndex === 1) yMaxField.forceActiveFocus()
+                        }
+
+                        TextField {
+                            id: yMaxField
+                            width: (parent.width - 8) * 0.55
+                            enabled: yMaxModeBox.currentIndex === 1
+                            placeholderText: enabled ? "e.g. 100" : "from data"
+                            // In the metric's own units, before the unit formats it: a ratio's
+                            // 100% is 1, and bytes are bytes.
+                            validator: DoubleValidator { locale: "C"; notation: DoubleValidator.StandardNotation }
+                            inputMethodHints: Qt.ImhFormattedNumbersOnly
+                            Material.theme: Material.Dark
+                            Material.accent: Theme.accent
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            ToolTip.text: "In the metric's own units, before the unit formats it - a ratio's 100% is 1, "
+                                          + "bytes are bytes. Values above it run off the top of the chart."
+                        }
+                    }
+                }
             }
 
             Column {
@@ -1148,7 +1261,7 @@ Dialog {
                         if (stats.oldest) {
                             const from = new Date(stats.oldest)
                             const sameDay = from.toDateString() === new Date().toDateString()
-                            words += " · oldest " + Qt.formatDateTime(from, sameDay ? "hh:mm" : "dd.MM. hh:mm")
+                            words += " · oldest " + Qt.formatDateTime(from, sameDay ? "hh:mm" : "dd/MM hh:mm")
                         }
                         if (stats.capped) words += " (stopped short)"
                     }
@@ -1243,10 +1356,14 @@ Dialog {
             anchors.verticalCenter: parent.verticalCenter
             text: root.isNew ? "Add panel" : "Save panel"
             highlighted: true
-            enabled: metricField.text.length > 0
+            // Also refused for an upside-down axis, which Return obeys too - see save().
+            enabled: metricField.text.length > 0 && !root.yRangeInverted
             Material.theme: Material.Dark
             Material.accent: Theme.accent
             onClicked: root.save()
+
+            ToolTip.visible: hovered && root.yRangeInverted
+            ToolTip.text: "Y-axis min must be below Y-axis max."
         }
     }
     }

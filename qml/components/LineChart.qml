@@ -26,6 +26,15 @@ Item {
     // points minutes apart; a chart spanning days or months should widen it (e.g. "dd MMM"),
     // otherwise both ends read "00:00".
     property string timeFormat: "hh:mm"
+    // Past two days on screen a time of day says nothing on its own - every day has a 14:00 - so
+    // the axis is labelled with the day of the month instead, and the hover readout with both.
+    // Decided by what is on screen rather than by the range picked, so a week zoomed down to an
+    // afternoon goes back to times, and a long custom range gets dates like 7d and 30d do.
+    property string dateFormat: "dd/MM"
+    readonly property bool multiDay: root.plot.timeAxis
+                                     && root.plot.tMax - root.plot.tMin > 2 * 24 * 3600 * 1000
+    readonly property string axisFormat: root.multiDay ? root.dateFormat : root.timeFormat
+    readonly property string hoverFormat: root.multiDay ? root.dateFormat + " " + root.timeFormat : root.timeFormat
     // The range the data was fetched for, as ISO instants. When set, the time axis covers all of
     // it even where there are no rows; empty fits the axis to the data, as it always did.
     property string windowFrom: ""
@@ -38,6 +47,9 @@ Item {
     // The tint under a line: "auto" only when there is one series - several overlapping fills read
     // as mud - "always" or "never".
     property string fillMode: "auto"
+    // The ends of the value axis, or NaN to take that end from the data.
+    property real yMax: NaN
+    property real yMin: NaN
     property string windowTo: ""
     // Roughly how many horizontal gridlines to aim for; the actual count lands on round values.
     property int tickCount: 3
@@ -97,10 +109,11 @@ Item {
         return MetricFormat.format(v, root.unit, digits)
     }
 
-    function formatTime(iso) {
+    // In the axis's format unless told otherwise - the hover readout asks for its own.
+    function formatTime(iso, format) {
         if (!iso) return ""
         const d = new Date(iso)
-        return isNaN(d.getTime()) ? "" : Qt.formatDateTime(d, root.timeFormat)
+        return isNaN(d.getTime()) ? "" : Qt.formatDateTime(d, format || root.axisFormat)
     }
 
     function buildPlot() {
@@ -183,6 +196,21 @@ Item {
         if (vMin === vMax) {
             vMin -= 1
             vMax += 1
+        }
+        // A fixed end replaces the data's. The painting is clipped to the plot area, so anything
+        // past it runs off that edge rather than over the labels. When only one end is fixed and
+        // the data lies wholly beyond it, the other end is moved to the far side of it, so the
+        // axis still runs upwards; with both fixed the wrong way round - which the editor will not
+        // save - both are ignored.
+        const fixedTop = !isNaN(root.yMax)
+        const fixedBottom = !isNaN(root.yMin)
+        if (!(fixedTop && fixedBottom && root.yMin >= root.yMax)) {
+            if (fixedTop) vMax = root.yMax
+            if (fixedBottom) vMin = root.yMin
+            if (vMin >= vMax) {
+                if (fixedTop && !fixedBottom) vMin = Math.min(0, vMax - 1)
+                else if (fixedBottom && !fixedTop) vMax = vMin + Math.max(1, Math.abs(vMin))
+            }
         }
         result.vMin = vMin
         result.vMax = vMax
@@ -992,7 +1020,7 @@ Item {
                 spacing: 3
 
                 Text {
-                    text: root.hover ? root.formatTime(root.hover.timestamp) : ""
+                    text: root.hover ? root.formatTime(root.hover.timestamp, root.hoverFormat) : ""
                     color: "#9aa1ac"
                     font.pixelSize: 10
                 }
